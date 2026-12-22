@@ -254,8 +254,18 @@ class ChatService:
 
         await decide(self, conversation_id, text_in, turn)
 
+    async def _enabled_languages(self, conv: Conversation) -> list[str]:
+        from app.models import BrandPolicy
+
+        async with self._sm() as session:
+            brand = (await session.execute(select(NdrEvent.brand).where(NdrEvent.id == conv.ndr_event_id))).scalar_one()
+            row = (await session.execute(select(BrandPolicy).where(BrandPolicy.tenant_id == conv.tenant_id,
+                                                                   BrandPolicy.brand == (brand or "")))).scalar_one_or_none()
+        return list(row.enabled_languages) if row and row.enabled_languages else ["en", "hinglish", "hi", "ta"]
+
     async def _update_language(self, conv: Conversation, it: Any) -> str:
         current = conv.language
+        enabled = await self._enabled_languages(conv)
         new = current
         if it.intent == "language":
             new = it.language
@@ -265,6 +275,8 @@ class ChatService:
             # A short Latin "ok" must not switch away from a previous Tamil or Hindi conversation.
             if not (current in ("hi", "ta") and not it.meaningful):
                 new = it.language
+        if new is not None and new not in enabled:
+            new = current if current in enabled else enabled[0]  # brand disabled this language
         if new != current:
             async with self._sm() as session, session.begin():
                 await session.execute(update(Conversation).where(Conversation.id == conv.id).values(language=new))
@@ -326,6 +338,12 @@ class ChatService:
             if self.safety is not None and await self.safety.is_suppressed(session, conv):
                 # After STOP only the single receipt from the triggering turn may be written.
                 turn.replies = [r for r in turn.replies if r[0] == "stop.receipt"]
+            elif conv.owner != "bot" and turn.replies:
+                # A person took over while this reply was being drafted: discard it, never race the operator.
+                session.add(TimelineEvent(tenant_id=conv.tenant_id, conversation_id=conv.id, actor="bot",
+                                          event_type="draft.discarded", data={"replies": len(turn.replies)},
+                                          created_at=self._clock.now()))
+                turn.replies = []
             for kind, reply in turn.replies:
                 session.add(Message(tenant_id=conv.tenant_id, conversation_id=conversation_id, direction="out",
                                     sender="bot", send_id=f"bot:{uuid.uuid4()}", kind=kind, language=conv.language,

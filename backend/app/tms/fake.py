@@ -287,6 +287,7 @@ class FakeTMS:
             {"at": self.clock.now().isoformat(timespec="milliseconds").replace("+00:00", "Z"),
              "event": "REATTEMPT_SCHEDULED", "detail": f"{date} {slot}: {note}"})
         shipment["next_attempt"] = {"date": date, "slot": slot}
+        shipment["status"] = "REATTEMPT_SCHEDULED"
 
     def committed_effects(self, api_key: str, awb: str, event: str = "REATTEMPT_SCHEDULED") -> int:
         """Remote side effects: timeline entries of ``event`` on one shipment."""

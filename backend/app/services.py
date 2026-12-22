@@ -19,6 +19,7 @@ from app.ingest import IngestionService
 from app.llm.fake import FakeModel, IntentModel
 from app.models import Tenant
 from app.operations import OperationPolicy, OperationService
+from app.ops import OpsService
 from app.safety import SafetyService
 from app.secrets import KeyResolver, MissingSecret
 from app.tms.client import RetryPolicy, TMSClient
@@ -48,6 +49,7 @@ class Services:
     operations: OperationService = field(init=False)
     chat: ChatService = field(init=False)
     safety: SafetyService = field(init=False)
+    ops: OpsService = field(init=False)
     keybox: KeyBox = field(init=False)
 
     def __post_init__(self) -> None:
@@ -74,6 +76,7 @@ class Services:
             handoff_after=timedelta(minutes=self.settings.handoff_minutes), data_source=self.data_source,
             turn_lock=self.chat._turn_lock)
         self.chat.safety = self.safety
+        self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client)
 
     @property
     def data_source(self) -> str:

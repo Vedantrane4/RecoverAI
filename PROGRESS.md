@@ -6,7 +6,7 @@
 - [x] P3 • Expose the customer flow (gate passed in tests and live against a private sandbox tenant)
 - [x] P4 • Resolve multilingual cases (gate passed in tests and live: address, prepaid, RTO, re-attempt)
 - [x] P5 • Handle silence and safety (gate passed; STOP verified live; reminder timers fake-clock only by design)
-- [ ] P6 • Give the desk control
+- [x] P6 • Give the desk control (gate passed in tests and live through nginx with two browser sessions)
 - [ ] P7 • Evaluate and ship
 
 ## Evidence log
@@ -23,6 +23,35 @@ P3 | see git log (P3 commit) | `pytest -q` (SQLite); `docker compose exec api py
 P4 | see git log (P4 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0005); `tms_setup probe-actions` (sandbox B); `tools/eval_smoke.py` ×4 live (address, Tamil prepaid, Hindi refusal → RTO, English no-promise / off-topic / reschedule); frontend; scorer; live-mode check; hygiene | Backend 210 passed / 0 failed on SQLite and 210 / 0 on PostgreSQL 16 (37 new P4 tests). Frontend 8 / 0. Scorer 5 / 0. Live-mode config exit 1. | Probe: `/address` → `ADDRESS_UPDATED`, `/payment-mode` → `PREPAID_PENDING` + TMS link + `PAYMENT_LINK_SENT`, `/rto` → `RTO_CONFIRMED`; same-key replays add nothing; 422 `NOT_SERVICEABLE` / `BAD_ADDRESS` / `BAD_MODE`. Four live evaluator conversations from outside the app, each with exactly 1 new remote timeline event read directly from the TMS: English address (5-digit PIN rejected, rest kept, 411021 verified) → `ADDRESS_UPDATED` with all 4 fields; Tamil prepaid → `PAYMENT_LINK_SENT`; Hindi "my brother may have ordered" → question only, then "वापस भेज दो" + "हाँ" → `RTO_CONFIRMED`; English free-delivery demand and cricket question → no write, then 1 reschedule. | Hindi/Tamil wording still needs native review. Rule-based interpretation; P7 replay measures coverage. | P5 • reminder + handoff, STOP → TMS opt-out, PII canaries. |
 
 P5 | see git log (P5 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0006); live `/opt-out` probe (sandbox B); `tools/eval_smoke.py` ×2 live (STOP, insult containing "stop"); frontend; scorer; live-mode check; hygiene | Backend 228 passed / 0 failed on SQLite and 228 / 0 on PostgreSQL 16 (18 new P5 tests). Frontend 8 / 0. Scorer 5 / 0. Live-mode config exit 1. | Probe: `/opt-out {}` → `opted_out: true` + `CUSTOMER_OPTED_OUT`; same-key replay adds nothing; **a new key adds a second event**; later writes → 409 `OPTED_OUT`. Live evaluator: "STOP" → one receipt; "STOP", "tomorrow morning", "yes" → no replies; TMS read directly: 1 new event `CUSTOMER_OPTED_OUT`, `opted_out=True`, no booking; job `tms_opt_out DONE verified_response`. Live insult "stop wasting my time, useless" → polite close, 0 remote events, `opted_out=False`. | Reminder and handoff are not exercised live by design (production timers are 20/60 min; the playbook forbids shortening them for demos). They are covered with the fake clock, competing workers and restarts. | P6 • ops console. |
+
+P6 | see git log (P6 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0007); `npm test`; `npm run build`; `app.cli.operators add` ×2; `tools/ops_smoke.py` live through nginx; scorer; live-mode check; hygiene | Backend 241 passed / 0 failed on SQLite and 241 / 0 on PostgreSQL 16 (13 new P6 tests). Frontend 12 / 0 (4 new console tests), build OK. | Live, real sandbox data, two cookie jars: KPI "contacted" (19 of 19) → queue filtered by KPI + AWB → 1 case → browser 1 takeover 200; browser 2 takeover 409 showing the owner `operator:fatima`; customer message while owned → bot replies `[]`; human reply 200; browser 2 timeline `opening.sent, model.consulted, operator.takeover, customer.message_for_human, operator.message`; outbound senders `bot, bot, operator:fatima` (no bot message after the takeover); browser 2 SSE resumed from Last-Event-ID 94 received `operator.takeover, customer.message_for_human, operator.message`. **GATE PASS** | Tone is not configurable: one reviewed template set per language (cut, as the playbook allows for complex brand editing). Cost and delivered rescues show N/A: no cost inputs or delivery events. | P7 • replay benchmark, challenge suite, deployment. |
+
+### P6 details
+
+**Changed paths:** `backend/app/{ops,ops_routes}.py`, `backend/app/cli/operators.py` (new),
+`backend/app/{chat,services,main,models}.py`, `backend/app/tms/fake.py`, `backend/migrations/versions/0007_operators.py`,
+`backend/tests/{test_p6_ops,test_infrastructure}.py`, `frontend/src/{Console.tsx,Console.test.tsx,opsApi.ts,main.tsx}`,
+`tools/ops_smoke.py`, `README.md`.
+
+**Gate (playbook P6):** from a KPI, open the shipment, take over, send a human message and verify the timeline from a
+second browser, with no bot message racing the operator. Covered by `test_gate_kpi_to_takeover_to_human_reply_seen_from_second_browser`
+and the live `tools/ops_smoke.py` run above. Both PASS.
+
+**Race and access tests (all PASS):** two concurrent takeovers give one 200 and one 409 naming the winner, and the
+loser can't reply. A bot draft in flight is discarded when a person takes over (`draft.discarded`, no bot message).
+A dispatched UNKNOWN operation shows "Check TMS" first in the queue, keeps reconciling after takeover to SUCCEEDED,
+and doesn't send the bot's success reply. Cross-tenant reads, takeover, reply, release, queue, events and the SSE
+stream are all blocked (404 / filtered). A disconnected browser recovers exactly the missed events through
+`/events?after=` and an SSE resume from `Last-Event-ID`. Login and CSRF are required, the cookie is
+HttpOnly + SameSite=Strict, and an unknown user gets the same answer as a wrong password. Release needs the owner
+and re-reads the TMS (a booking made by the desk → `VERIFIED`). An operator can't message an opted-out customer.
+Queue filters run server-side and never expose the full AWB. The policy editor is admin-only, rejects `refund`,
+`opt_out` and empty languages, and STOP still works with every action disabled. Disabled languages fall back.
+Metrics carry denominators, and unavailable values stay N/A.
+
+**Decisions:** takeover withdraws pending proposals and pauses reminders. Release doesn't re-arm reminders. Desk
+operators can read the customer transcript (they're authorised to handle the case); the safe timeline never holds
+personal data. The demo operator password is in the git-ignored `.env` (`OPERATOR_DEMO_PASSWORD`).
 
 ### P5 details
 

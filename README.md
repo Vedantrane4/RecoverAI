@@ -4,7 +4,7 @@ Multilingual NDR (failed-delivery) recovery agent and operations desk for the De
 Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
 Phase status and evidence: [PROGRESS.md](PROGRESS.md).
 
-Current state: **P0–P5: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil, reminder/handoff and STOP suppression.** The ops console is P6. Typed async TMS client with a shared
+Current state: **P0–P5: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil, reminder/handoff and STOP suppression, operations console.** P7 (replay benchmark and deployment) remains. Typed async TMS client with a shared
 per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
 hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
 Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
@@ -92,6 +92,31 @@ operations from its own `TMS_PROVIDER`, so synthetic and live data never mix.
 "other", only with sanitised text (skipped when it contains digits, address words, the customer's name
 or AWB), and only through an enumerated schema. Its output is still subject to read-back and consent.
 The default model is the local fake; no paid provider is called.
+
+## Operations console (P6)
+
+Open **http://127.0.0.1:8080** and sign in. Create operators first (the password comes from
+`OPERATOR_PASSWORD` or a prompt and is never printed):
+
+```
+docker compose exec -e OPERATOR_PASSWORD=<choose one> api python -m app.cli.operators add --username fatima --name Fatima --role admin --tenants "*"
+docker compose exec -e OPERATOR_PASSWORD=<choose one> api python -m app.cli.operators add --username karan --name Karan --tenants <tenant-id>
+```
+
+| View | What it does |
+|---|---|
+| Overview | Contacted, replied, resolved, recovery actions, verified rescues, median and p90 resolution time, nearing / breached 30-minute outreach, writes needing a TMS check, RTO, backlog age. Every rate shows its denominator. Delivered rescues and cost per recovery show **N/A** because the data to compute them doesn't exist yet. Each card opens its underlying records |
+| Shipment queue | Server-side search by AWB suffix and filters for brand, reason, language, status, owner and age. Unknown writes sort first, then outreach breaches. Each row shows the next action and its due time |
+| Conversation | Desktop: queue, thread and evidence side by side. Mobile: tabs. Shows proposals with versions, the "Why was this changed?" panel (approved fields, confirmation time, rule checks, masked operation ref, attempts, remote evidence), and the timeline. An UNKNOWN write shows **Check TMS** with no write button |
+| Controls | Atomic takeover (one winner; the other operator sees who owns it), which pauses reminders and withdraws pending proposals. Human reply works only for the owner and never after STOP. An explicit release re-reads the TMS before the bot resumes. A bot reply drafted during a takeover is discarded |
+| Analytics & policy | Breakdowns by language, brand and reason. Admins set allowed actions and enabled languages per brand. STOP, consent, date and PIN rules are locked |
+
+Live updates use SSE (`/api/ops/stream`), with the timeline sequence as the event ID. A reconnecting
+browser resumes from `Last-Event-ID` and reloads authoritative state. Sessions use an HttpOnly,
+SameSite=Strict cookie (Secure in live mode), and mutating calls need `X-Requested-With: recoverai`.
+Operators only see their own tenants; other tenants' records answer 404.
+
+Live check from outside the app: `py tools/ops_smoke.py --api http://127.0.0.1:8080 --skip <n>`.
 
 ## Silence and safety (P5)
 
