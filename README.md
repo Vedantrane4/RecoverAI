@@ -4,8 +4,114 @@ Multilingual NDR (failed-delivery) recovery agent and operations desk for the De
 Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
 Phase status and evidence: [PROGRESS.md](PROGRESS.md).
 
-Current state: **P0 baseline only.** Scaffold, configuration validation, health routes, fake
-clock / TMS / model, migrations baseline and CI. No business logic yet.
+Current state: **P0–P4: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil.** Typed async TMS client with a shared
+per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
+hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
+Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
+P3 adds the exact evaluator routes and the customer web chat on one shared service (re-attempts in
+four languages). P4 adds address, prepaid, refusal and the no-write outcomes. Reminders, STOP
+opt-out and the ops console follow in P5–P6.
+
+## TMS ingestion (P1)
+
+| Piece | Path |
+|---|---|
+| Client (retries, Retry-After, write outcomes) | `backend/app/tms/client.py` |
+| Shared rate budget (30 / rolling 60 s per key, 5 slots reserved for interactive) | `backend/app/tms/ratelimit.py` |
+| Ingestion (upsert on tenant + ndr_id, one conversation per event, page guards) | `backend/app/ingest.py` |
+| Fake TMS (sandbox shapes, faults, lost write responses, server dedup) | `backend/app/tms/fake.py` |
+| Confirmed sandbox contract | `docs/tms-contract.md` |
+| Worker | `backend/app/worker.py` (compose service `worker`) |
+
+Live setup against the sandbox (explicit, never at app start). Keys go to the git-ignored `.env`
+and are never printed:
+
+```
+cd backend
+.venv/Scripts/python -m app.cli.tms_setup create-tenant --name <unique-name> --env-var TMS_KEY_DEMO
+.venv/Scripts/python -m app.cli.tms_setup inspect --env-var TMS_KEY_DEMO          # redacted shapes
+cd ..
+docker compose up -d --force-recreate api worker                                 # reload .env
+docker compose exec api python -m app.cli.tenants add --name sandbox-a --key-ref TMS_KEY_DEMO
+docker compose exec -e TMS_PROVIDER=http api python -m app.worker --once         # one live poll
+docker compose exec api python -m app.cli.tenants stats
+```
+
+The compose `worker` service polls every `POLL_INTERVAL_SECONDS` (default 300). It uses the fake
+TMS unless `TMS_PROVIDER=http` is set in `.env`.
+
+## Customer flow and evaluator routes (P3)
+
+One business service (`backend/app/chat.py`) handles every turn for both channels:
+store inbound → suppression/ownership → STOP → local interpretation (`app/nlu.py`, no external
+model) → deterministic state machine → P2 ledger → reviewed templates (`app/templates.py`, English,
+Hinglish, Hindi, Tamil). A turn returns only that turn's replies and only after any confirmed write
+has been verified (or honestly reported as pending or under review). There is never a 202 or job ID.
+
+Evaluator routes (only when `ENABLE_EVAL_ENDPOINTS=true`), exact shapes:
+
+```
+POST /api/eval/conversations                  {"awb":"<awb>","tms_api_key":"<key>"}
+  -> 200 {"conversation_id":"<opaque>","messages":[{"text":"..."}]}
+POST /api/eval/conversations/{id}/messages    {"text":"<customer turn>"}
+  -> 200 {"messages":[{"text":"..."}]}
+Errors: 401 invalid_tms_key · 404 no_open_ndr / conversation_not_found · 409 ambiguous_ndr · 503 tms_unavailable
+```
+
+The open NDR is looked up with the caller's own key (no local or default tenant fallback). The key is
+stored encrypted (Fernet, derived from `SESSION_SECRET`) against an evaluator tenant and expires with
+the session (`EVAL_SESSION_HOURS`, default 24). Evaluator tenants are never bulk-polled.
+
+Customer web chat: `http://127.0.0.1:8080/c/<token>` (mobile, WhatsApp-style: brand, masked AWB,
+history, language, day and time buttons, text box). Links expire (`WEB_SESSION_HOURS`, default 24) and
+the browser only ever sees the opaque token.
+
+```
+docker compose exec api python -m app.cli.chat link --conversation <id-prefix>
+docker compose exec api python -m app.cli.chat link --eval-session <evaluator conversation_id>
+# Live smoke from outside the app (private sandbox key in .env), evaluator and browser paths:
+TMS_PROVIDER=http ENABLE_EVAL_ENDPOINTS=true docker compose up -d api
+python tools/eval_smoke.py --api http://127.0.0.1:8080
+python tools/eval_smoke.py --api http://127.0.0.1:8080 --reason FUTURE_DELIVERY_REQUESTED --web --turn "tomorrow evening" --turn yes
+```
+
+Each tenant records its `data_source` (fake, fake_http, http). A process only touches tenants and
+operations from its own `TMS_PROVIDER`, so synthetic and live data never mix.
+
+## Multilingual outcomes (P4)
+
+| Outcome | How it works | Write |
+|---|---|---|
+| Re-attempt | Day words in 4 languages (kal, parso, परसों, நாளை, weekdays, dates) resolved in IST; today..+3, no Sunday; eligible alternatives offered, never a silent move | `/reattempt` after read-back + yes |
+| Address | Local parser (`app/address.py`): house/flat + street, landmark, city (kept unless a known city is named), PIN of exactly 6 ASCII digits (native digits normalised). A 5-digit PIN asks only for the PIN and keeps the rest. Serviceability checked with `/v1/pincodes`; unknown or unserviceable blocks the write. Landmark-only merges into the current address after re-checking its PIN | `/address` after private read-back + yes |
+| COD not ready | Offers online payment if the brand allows it (`brand_policies`), otherwise a later attempt. Never asks for card or OTP, never claims payment received, never shows a URL (the TMS sends the link) | `/payment-mode {"mode":"prepaid"}` |
+| Refusal | Doubt ("not my order", "my brother ordered it") only gets a question. An explicit return request is read back and confirmed | `/rto` once |
+| Other | Refund / discount / free-delivery requests declined; off-topic redirected; insults closed politely with the brand support contact; OTPs and card numbers redacted from the transcript | none |
+
+`app/intent.py` is the model boundary: local rules decide first; a model is only asked when rules say
+"other", only with sanitised text (skipped when it contains digits, address words, the customer's name
+or AWB), and only through an enumerated schema. Its output is still subject to read-back and consent.
+The default model is the local fake; no paid provider is called.
+
+## Operation ledger (P2)
+
+`backend/app/operations.py`. A confirmed proposal version becomes exactly one durable operation
+(unique tenant + NDR + version) whose random UUID is the `Idempotency-Key`. The worker claims a
+lease, re-checks STOP / takeover / consent, persists a pre-write shipment snapshot, then sends the
+stored bytes. Uncertain outcomes (timeout, dropped response, 5xx) are reconciled against the
+shipment timeline: a new matching `REATTEMPT_SCHEDULED` event proves success; no new event means a
+resend with the same key (the TMS deduplicates); anyone else's new event goes to the desk. A
+success reply is written only after verification. Expired leases are recovered on restart.
+
+```
+# Real restart test: fake TMS process + worker killed after commit + recovery worker
+cd backend && .venv/Scripts/python -m pytest -q tests/test_restart.py
+# Live sandbox demo (private tenant): correction, then a labelled client-side lost response
+docker compose exec -e TMS_PROVIDER=http api python -m app.cli.ops reattempt --tenant sandbox-b --slot morning --correct-to afternoon
+docker compose exec -e TMS_PROVIDER=http api python -m app.cli.ops reattempt --tenant sandbox-b --pick FUTURE_DELIVERY_REQUESTED --simulate-lost-response
+# Fake TMS as an HTTP server for demos (fake mode only, 127.0.0.1)
+.venv/Scripts/python -m app.tms.fake_server --port 9100   # then TMS_PROVIDER=fake_http TMS_FAKE_URL=http://127.0.0.1:9100
+```
 
 ## Layout
 
@@ -34,7 +140,8 @@ docker compose exec api pytest -q
 |---|---|---|
 | web (nginx, single origin) | http://127.0.0.1:8080 | Serves the UI and proxies `/api/*` to the API |
 | api (FastAPI / uvicorn) | http://127.0.0.1:8000 | `/api/health`, `/api/health/ready`, `/api/docs` (fake mode only) |
-| db (PostgreSQL 16) | not published | `docker compose exec db psql -U recoverai` |
+| db (PostgreSQL 16) | not published | `docker compose exec db psql -U recoverai`; tests use `recoverai_test` |
+| worker | none | NDR polling loop |
 
 Ports bind to 127.0.0.1 only.
 
@@ -86,6 +193,13 @@ Validated by `backend/app/config.py`. Check any environment without starting the
 | `SESSION_SECRET` | empty | Required, ≥ 32 characters |
 | `ALLOWED_ORIGINS` | empty (same origin) | Required, explicit `https://` origins, no wildcards |
 | `ENABLE_EVAL_ENDPOINTS` | `false` | Enable only on the judging deployment |
+| `TMS_KEY_<NAME>` | none | Per-tenant TMS keys, referenced by name from the `tenants` table. Put them in `.env` or a secret store, never in code |
+| `TEST_DATABASE_URL` | unset (SQLite) | Set to run the backend tests against PostgreSQL (compose and CI do this) |
+| `POLL_INTERVAL_SECONDS` | `300` | Worker poll interval |
+| `TMS_FAKE_URL` | unset | Local fake TMS server for `TMS_PROVIDER=fake_http` (fake mode only; 127.0.0.1, localhost or `fake-tms`) |
+| `OPERATION_LEASE_SECONDS` | `30` | Worker lease on an operation before restart recovery may take it over |
+| `EVAL_SESSION_HOURS` | `24` | Evaluator conversation ID and stored-key lifetime |
+| `WEB_SESSION_HOURS` | `24` | Customer chat link lifetime |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `recoverai` | Compose database service |
 
 TMS keys are per tenant and never belong in configuration files. `.env` is git-ignored; only
@@ -96,7 +210,8 @@ TMS keys are per tenant and never belong in configuration files. `.env` is git-i
 - Every response carries `X-Request-ID` (a safe inbound value is reused, otherwise generated).
 - Errors return `{"error": {"code", "message", "request_id"}}`. Unhandled exceptions log only the
   exception type and route; validation errors list field locations, never submitted values.
-- Access logs and HTTP client debug logs are disabled so query strings, headers and bodies are not logged.
+- Access logs, HTTP client logs and database driver logs are held at WARNING so query strings,
+  headers, bodies and SQL parameters (protected customer fields) are not logged, even at DEBUG.
 - TMS URLs are built only from the configured base plus a relative `/v1/` path.
 - Live mode refuses a fake clock or injected TMS transport.
 

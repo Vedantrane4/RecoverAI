@@ -29,7 +29,15 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
-      - name: Unit tests (fake mode, no paid services)
+      - name: Unit tests on SQLite (fake mode, no paid services)
+        run: pytest -q
+      - name: Create integration test database
+        env:
+          PGPASSWORD: recoverai
+        run: psql -h localhost -U recoverai -d recoverai -c "CREATE DATABASE recoverai_test"
+      - name: Integration tests on PostgreSQL (advisory-lock rate budget, upserts)
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://recoverai:recoverai@localhost:5432/recoverai_test
         run: pytest -q
       - name: Migrations against PostgreSQL
         env:

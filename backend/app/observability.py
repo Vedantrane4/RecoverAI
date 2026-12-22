@@ -39,8 +39,9 @@ def configure_logging(level: str) -> None:
     root.propagate = False
     # Never log full request lines with query strings from the access logger.
     logging.getLogger("uvicorn.access").disabled = True
-    # Prevent HTTP client libraries from dumping request/response details.
-    for name in ("httpx", "httpcore"):
+    # Prevent HTTP clients and database drivers from dumping URLs, headers, bodies or SQL
+    # parameters (which carry protected customer fields) even when LOG_LEVEL=DEBUG.
+    for name in ("httpx", "httpcore", "aiosqlite", "asyncpg", "sqlalchemy.engine", "sqlalchemy.pool"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

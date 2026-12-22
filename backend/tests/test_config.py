@@ -66,6 +66,27 @@ def test_tms_base_url_must_be_allowlisted(url: str) -> None:
         Settings(tms_base_url=url)
 
 
+def test_fake_http_tms_only_in_fake_mode_and_only_local() -> None:
+    ok = Settings(tms_provider="fake_http", tms_fake_url="http://127.0.0.1:9100")
+    assert ok.effective_tms_base_url == "http://127.0.0.1:9100"
+    assert Settings().effective_tms_base_url == "https://d2fx6o52qv8n2b.cloudfront.net"
+    with pytest.raises(ValidationError, match="only allowed in fake mode"):
+        Settings(**{**LIVE_OK, "tms_provider": "fake_http", "tms_fake_url": "http://127.0.0.1:9100"})
+    for url in ("http://evil.example:9100", "http://10.0.0.5:9100", None):
+        with pytest.raises(ValidationError, match="local fake TMS"):
+            Settings(tms_provider="fake_http", tms_fake_url=url)
+
+
+def test_local_fake_destination_requires_explicit_opt_in() -> None:
+    from app.tms.destinations import DisallowedDestination, build_tms_url
+
+    with pytest.raises(DisallowedDestination):
+        build_tms_url("http://127.0.0.1:9100", "/v1/ndr")
+    assert build_tms_url("http://127.0.0.1:9100", "/v1/ndr", allow_local_fake=True) == "http://127.0.0.1:9100/v1/ndr"
+    with pytest.raises(DisallowedDestination):
+        build_tms_url("http://evil.example", "/v1/ndr", allow_local_fake=True)
+
+
 def test_wildcard_origin_rejected() -> None:
     with pytest.raises(ValidationError):
         Settings(allowed_origins="*")

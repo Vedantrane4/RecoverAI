@@ -20,6 +20,8 @@ from typing_extensions import Annotated
 ALLOWED_TMS_HOSTS: frozenset[str] = frozenset({"d2fx6o52qv8n2b.cloudfront.net"})
 
 MIN_SECRET_LENGTH = 32
+# Hosts a local fake TMS server may use (fake mode only). Real keys are never sent here.
+LOCAL_FAKE_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "fake-tms"})
 
 
 class Settings(BaseSettings):
@@ -32,9 +34,16 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite+aiosqlite:///./recoverai-local.db"
 
-    tms_provider: Literal["fake", "http"] = "fake"
+    # fake = in-process fake; fake_http = local fake TMS server process (fake mode only); http = real TMS.
+    tms_provider: Literal["fake", "fake_http", "http"] = "fake"
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
+    tms_fake_url: str | None = None
     tms_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    operation_lease_seconds: float = Field(default=30.0, ge=1, le=600)
+    # Evaluator conversation IDs (and the encrypted key they reference) and customer chat links expire.
+    eval_session_hours: float = Field(default=24.0, gt=0, le=168)
+    web_session_hours: float = Field(default=24.0, gt=0, le=168)
 
     model_provider: Literal["fake", "openai", "anthropic", "bedrock"] = "fake"
     model_api_key: SecretStr | None = None
@@ -82,6 +91,20 @@ class Settings(BaseSettings):
         if parts.port not in (None, 443):
             raise ValueError("TMS_BASE_URL must use the default https port")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _fake_server_only_local(self) -> "Settings":
+        if self.tms_provider == "fake_http":
+            if self.app_mode != "fake":
+                raise ValueError("TMS_PROVIDER=fake_http is only allowed in fake mode")
+            parts = urlsplit(self.tms_fake_url or "")
+            if parts.scheme not in {"http", "https"} or parts.hostname not in LOCAL_FAKE_HOSTS:
+                raise ValueError("TMS_FAKE_URL must point at a local fake TMS server")
+        return self
+
+    @property
+    def effective_tms_base_url(self) -> str:
+        return (self.tms_fake_url or "").rstrip("/") if self.tms_provider == "fake_http" else self.tms_base_url
 
     @model_validator(mode="after")
     def _live_requirements(self) -> "Settings":

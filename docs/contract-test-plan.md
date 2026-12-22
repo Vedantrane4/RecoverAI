@@ -15,8 +15,9 @@ name or key appears in this document or in committed tests.
 
 ## 2. Field names to confirm against a private sandbox tenant (P1, live)
 
-The fake TMS currently assumes the shapes below. Each must be confirmed with a redacted
-capture from a private tenant and the fake updated to match before business logic relies on it.
+**P1 update:** read shapes are confirmed and the fake now matches them; see `docs/tms-contract.md`.
+Write responses, write timeline events, idempotency replay and webhook payloads remain open for P2.
+The table below is the original P0 plan.
 
 | Route | Assumed in fake | Confirm |
 |---|---|---|

@@ -1,5 +1,18 @@
 # Local stack. Works from a clean checkout with no .env (fake mode defaults).
-# Values can be overridden by a local, git-ignored .env file.
+# A local, git-ignored .env can override values and holds TMS_KEY_* secrets for live setup.
+x-api-env: &api-env
+  APP_MODE: ${APP_MODE:-fake}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-recoverai}:${POSTGRES_PASSWORD:-recoverai}@db:5432/${POSTGRES_DB:-recoverai}
+  TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-recoverai}:${POSTGRES_PASSWORD:-recoverai}@db:5432/recoverai_test
+  TMS_PROVIDER: ${TMS_PROVIDER:-fake}
+  TMS_BASE_URL: ${TMS_BASE_URL:-https://d2fx6o52qv8n2b.cloudfront.net}
+  MODEL_PROVIDER: ${MODEL_PROVIDER:-fake}
+  MODEL_API_KEY: ${MODEL_API_KEY:-}
+  SESSION_SECRET: ${SESSION_SECRET:-}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+
 services:
   db:
     image: postgres:16-alpine
@@ -10,6 +23,7 @@ services:
     # Not published to the host; use `docker compose exec db psql -U recoverai`.
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-recoverai} -d ${POSTGRES_DB:-recoverai}"]
       interval: 3s
@@ -18,22 +32,27 @@ services:
 
   api:
     build: ./backend
-    environment:
-      APP_MODE: ${APP_MODE:-fake}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-recoverai}:${POSTGRES_PASSWORD:-recoverai}@db:5432/${POSTGRES_DB:-recoverai}
-      TMS_PROVIDER: ${TMS_PROVIDER:-fake}
-      TMS_BASE_URL: ${TMS_BASE_URL:-https://d2fx6o52qv8n2b.cloudfront.net}
-      MODEL_PROVIDER: ${MODEL_PROVIDER:-fake}
-      MODEL_API_KEY: ${MODEL_API_KEY:-}
-      SESSION_SECRET: ${SESSION_SECRET:-}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
-      ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+    environment: *api-env
+    env_file:
+      - path: .env
+        required: false
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker", "--interval", "${POLL_INTERVAL_SECONDS:-300}"]
+    restart: unless-stopped
+    environment: *api-env
+    env_file:
+      - path: .env
+        required: false
+    depends_on:
+      db:
+        condition: service_healthy
 
   web:
     build: ./frontend
