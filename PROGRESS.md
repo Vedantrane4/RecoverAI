@@ -5,7 +5,7 @@
 - [x] P2 • Survive a lost response (gate passed: real process restart on fake TMS; live sandbox reconcile via client-side simulated loss)
 - [x] P3 • Expose the customer flow (gate passed in tests and live against a private sandbox tenant)
 - [x] P4 • Resolve multilingual cases (gate passed in tests and live: address, prepaid, RTO, re-attempt)
-- [ ] P5 • Handle silence and safety
+- [x] P5 • Handle silence and safety (gate passed; STOP verified live; reminder timers fake-clock only by design)
 - [ ] P6 • Give the desk control
 - [ ] P7 • Evaluate and ship
 
@@ -21,6 +21,43 @@ P2 | see git log (P2 commit) | `pytest -q` (SQLite, local); `docker compose exec
 P3 | see git log (P3 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0004); `npm test`; `npm run build`; `tms_setup create-tenant` (fresh private tenant); `tools/eval_smoke.py` ×3 (evaluator path, browser path ×2) against `TMS_PROVIDER=http ENABLE_EVAL_ENDPOINTS=true`; live API-restart run; scorer; live-mode check; hygiene | Backend 173 passed / 0 failed on SQLite and 173 / 0 on PostgreSQL 16. Frontend 8 / 0, build OK. Scorer 5 / 0. Live-mode config exit 1. Dev stack with flag off: eval route → 404. | Fresh sandbox tenant, from outside the app through nginx: **evaluator path** Hinglish "Parso subah bhej do." → "24 December, Thursday, morning slot confirm kar doon?" → "Nahi, afternoon mein." → afternoon read-back → "Haan, sahi hai." → "24 December ka afternoon slot book ho gaya hai."; TMS read directly afterwards: `REATTEMPT_SCHEDULED`, next_attempt 2026-12-24 afternoon, 1 new event. **Browser path** (customer link, `/c/<token>` serves the SPA, view has no key or full AWB): English booking verified on the TMS, 1 new event. **Restart**: Hindi read-back, `docker compose restart api`, "हाँ" → booked, 1 new event. | Hindi/Tamil wording needs native review. Live STOP does not yet call TMS `/opt-out` (P5). | P4 • address, prepaid, refusal and the other outcomes in all four languages. |
 
 P4 | see git log (P4 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0005); `tms_setup probe-actions` (sandbox B); `tools/eval_smoke.py` ×4 live (address, Tamil prepaid, Hindi refusal → RTO, English no-promise / off-topic / reschedule); frontend; scorer; live-mode check; hygiene | Backend 210 passed / 0 failed on SQLite and 210 / 0 on PostgreSQL 16 (37 new P4 tests). Frontend 8 / 0. Scorer 5 / 0. Live-mode config exit 1. | Probe: `/address` → `ADDRESS_UPDATED`, `/payment-mode` → `PREPAID_PENDING` + TMS link + `PAYMENT_LINK_SENT`, `/rto` → `RTO_CONFIRMED`; same-key replays add nothing; 422 `NOT_SERVICEABLE` / `BAD_ADDRESS` / `BAD_MODE`. Four live evaluator conversations from outside the app, each with exactly 1 new remote timeline event read directly from the TMS: English address (5-digit PIN rejected, rest kept, 411021 verified) → `ADDRESS_UPDATED` with all 4 fields; Tamil prepaid → `PAYMENT_LINK_SENT`; Hindi "my brother may have ordered" → question only, then "वापस भेज दो" + "हाँ" → `RTO_CONFIRMED`; English free-delivery demand and cricket question → no write, then 1 reschedule. | Hindi/Tamil wording still needs native review. Rule-based interpretation; P7 replay measures coverage. | P5 • reminder + handoff, STOP → TMS opt-out, PII canaries. |
+
+P5 | see git log (P5 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0006); live `/opt-out` probe (sandbox B); `tools/eval_smoke.py` ×2 live (STOP, insult containing "stop"); frontend; scorer; live-mode check; hygiene | Backend 228 passed / 0 failed on SQLite and 228 / 0 on PostgreSQL 16 (18 new P5 tests). Frontend 8 / 0. Scorer 5 / 0. Live-mode config exit 1. | Probe: `/opt-out {}` → `opted_out: true` + `CUSTOMER_OPTED_OUT`; same-key replay adds nothing; **a new key adds a second event**; later writes → 409 `OPTED_OUT`. Live evaluator: "STOP" → one receipt; "STOP", "tomorrow morning", "yes" → no replies; TMS read directly: 1 new event `CUSTOMER_OPTED_OUT`, `opted_out=True`, no booking; job `tms_opt_out DONE verified_response`. Live insult "stop wasting my time, useless" → polite close, 0 remote events, `opted_out=False`. | Reminder and handoff are not exercised live by design (production timers are 20/60 min; the playbook forbids shortening them for demos). They are covered with the fake clock, competing workers and restarts. | P6 • ops console. |
+
+### P5 details
+
+**Changed paths:** `backend/app/safety.py` (new), `backend/app/{chat,chat_flows,services,config,models,templates,worker}.py`,
+`backend/app/tms/fake.py`, `backend/migrations/versions/0006_jobs_optouts.py`,
+`backend/tests/{test_p5_safety,test_eval_contract,test_infrastructure}.py`, `tools/eval_smoke.py`, `docs/tms-contract.md`,
+`README.md`, `.env.example`.
+
+**Gate (playbook P5):** race STOP against a reminder, restart, send another message.
+`test_gate_stop_races_reminder_restart_then_another_message` runs 3 orderings (STOP first, reminder first, all
+concurrent with two competing workers). Then the app restarts on the same database with the clock 3 h later, runs
+the worker, and the customer sends another message. Every ordering asserts:
+
+| Assertion | Result |
+|---|---|
+| One opt-out effect (`CUSTOMER_OPTED_OUT` on the fake TMS) | PASS ×3 |
+| Zero replies after STOP; the receipt is the last outbound message; at most one reminder, and none when STOP came first | PASS ×3 |
+| Zero RTO calls; the only TMS write is `/opt-out` | PASS ×3 |
+| No canaries (synthetic name, phone, address, PIN, AWB, key) in model prompts, logs (DEBUG), desk timeline, alerts, jobs or error responses; the model was consulted at least once with the name replaced | PASS ×3 |
+| "stop wasting my time" handled in context: polite close, no opt-out (tests and live) | PASS |
+
+Also passing on SQLite and PostgreSQL: one reminder then handoff with no shipment change (gold `no_reply`);
+any reply cancels both jobs; three competing workers send one reminder; no reply across two restarts gives one
+reminder and then ops (challenge 16); an expired reminder lease is recovered once; the reminder re-checks
+ownership; STOP before the due time means zero reminders (07); repeated STOP gives no extra receipt or effect
+(22); STOP cancels a pending RTO read-back, and STOP is never an RTO; an opt-out sync failure keeps suppression,
+retries with one stable key, and verifies later; a lost opt-out response is verified from the shipment flag
+without a resend; opt-out also suppresses other orders for the same recipient; the operator path obeys
+ownership and STOP; exception paths leak no canaries (29).
+
+**Decisions and assumptions (confirm before a real pilot):**
+- The STOP receipt is a single message in the triggering chat response, as the playbook interprets it.
+- Recipient suppression is scoped to tenant + phone. The identity scope across brands is an open question for operations.
+- A silent handoff sends nothing to the customer, and automation stops (state `HANDOFF`).
+- The reminder is in the conversation language and repeats the reason-specific question.
 
 ### P4 details
 

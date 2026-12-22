@@ -57,9 +57,11 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
     async with svc._sm() as session:
         conv = await session.get(Conversation, conversation_id)
         event = await session.get(NdrEvent, conv.ndr_event_id)
-    if conv.opted_out or conv.state == "OPTED_OUT":
-        return  # suppressed: no automated reply of any kind
-    if conv.owner != "bot" or conv.state in {"HUMAN", "CLOSED"}:
+    async with svc._sm() as session:
+        suppressed = svc.safety is not None and await svc.safety.is_suppressed(session, conv, event)
+    if suppressed:
+        return  # suppressed: no automated reply of any kind, repeated STOP included
+    if conv.owner != "bot" or conv.state in {"HUMAN", "CLOSED", "HANDOFF"}:
         await svc._timeline(conv, "customer", "customer.message_for_human", {})
         return
     now = svc._clock.now()
@@ -72,11 +74,13 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
     latest = await svc._latest_proposal(conv.id)
 
     if it.intent == "stop":
-        async with svc._sm() as session, session.begin():
-            await session.execute(update(Conversation).where(Conversation.id == conv.id)
-                                  .values(opted_out=True, state="OPTED_OUT"))
-        await svc._timeline(conv, "customer", "customer.stop", {})
+        # Priority interrupt: suppression is stored before anything else, then the TMS is told.
+        job_id = await svc.safety.opt_out(conv.id)
         ctx.say("stop.receipt")
+        try:
+            await svc.safety.sync_now(job_id)  # the worker retries if the TMS is unavailable
+        except Exception:  # noqa: BLE001 - local suppression already holds
+            pass
         return
     if it.intent == "language":
         kind = QUESTION[ctx.group]

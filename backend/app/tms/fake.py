@@ -75,9 +75,9 @@ class FakeTenant:
 
 
 _WRITE_SUFFIXES = {"reattempt", "address", "payment-mode", "rto", "opt-out"}
-_EVENT_NAMES = {  # confirmed live except OPTED_OUT (P5)
+_EVENT_NAMES = {  # all confirmed against the sandbox
     "reattempt": "REATTEMPT_SCHEDULED", "address": "ADDRESS_UPDATED", "payment-mode": "PAYMENT_LINK_SENT",
-    "rto": "RTO_CONFIRMED", "opt-out": "OPTED_OUT",
+    "rto": "RTO_CONFIRMED", "opt-out": "CUSTOMER_OPTED_OUT",
 }
 
 
@@ -210,6 +210,9 @@ class FakeTMS:
             _, status, payload = tenant.idempotency[idem]
             call.outcome = "replayed"
             return httpx.Response(status, json=payload)
+        if shipment.get("opted_out") and action != "opt-out":
+            call.outcome = "rejected"
+            return _error(409, "OPTED_OUT")  # sandbox: no mutation after opt-out
         error = {"reattempt": self._validate_reattempt, "address": self._validate_address,
                  "payment-mode": self._validate_mode}.get(action, lambda b: None)(body)
         if error:

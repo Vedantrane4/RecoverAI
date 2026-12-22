@@ -4,7 +4,7 @@ Multilingual NDR (failed-delivery) recovery agent and operations desk for the De
 Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
 Phase status and evidence: [PROGRESS.md](PROGRESS.md).
 
-Current state: **P0–P4: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil.** Typed async TMS client with a shared
+Current state: **P0–P5: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil, reminder/handoff and STOP suppression.** The ops console is P6. Typed async TMS client with a shared
 per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
 hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
 Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
@@ -92,6 +92,28 @@ operations from its own `TMS_PROVIDER`, so synthetic and live data never mix.
 "other", only with sanitised text (skipped when it contains digits, address words, the customer's name
 or AWB), and only through an enumerated schema. Its output is still subject to read-back and consent.
 The default model is the local fake; no paid provider is called.
+
+## Silence and safety (P5)
+
+`backend/app/safety.py`.
+- **One reminder, then handoff.** When the opening is sent, a `reminder` job (default 20 min,
+  `REMINDER_MINUTES`) and a `handoff` job (default 60 min, `HANDOFF_MINUTES`) are stored, unique per
+  conversation. Any customer reply cancels both. At dispatch the worker re-checks silence, ownership,
+  opt-out and state under the same conversation lock as the chat handler; the reminder message has a
+  unique send ID, so competing workers or restarts can't send a second one. Handoff moves the case to
+  the desk (`HANDOFF` + alert) and sends nothing to the customer. Demos use the fake clock, never
+  shortened production timers.
+- **STOP** (or "stop messaging me", in four languages) is checked before every other intent. It stores
+  suppression first (conversation flag + a tenant-scoped HMAC recipient token, so other orders for the
+  same phone are suppressed too), cancels jobs and pending proposals, returns one receipt in that same
+  response, then syncs `POST /opt-out {}` with one stable key. If the TMS is down, a job retries and
+  alerts the desk; contact is never reopened. Repeated STOP adds nothing. STOP is never an RTO.
+  "stop wasting my time" is an insult: polite close, no opt-out.
+- **One send check** (`assert_can_send`) covers bot, worker and operator messages.
+- **Privacy:** canary tests scan model prompts, logs, the desk timeline, alerts, jobs and error
+  responses for synthetic names, phones, addresses, PINs, AWBs and keys.
+
+`docker compose exec api python -m app.worker --ops-once` runs due operations and jobs once.
 
 ## Operation ledger (P2)
 
@@ -200,6 +222,7 @@ Validated by `backend/app/config.py`. Check any environment without starting the
 | `OPERATION_LEASE_SECONDS` | `30` | Worker lease on an operation before restart recovery may take it over |
 | `EVAL_SESSION_HOURS` | `24` | Evaluator conversation ID and stored-key lifetime |
 | `WEB_SESSION_HOURS` | `24` | Customer chat link lifetime |
+| `REMINDER_MINUTES` / `HANDOFF_MINUTES` | `20` / `60` | Silence reminder and desk handoff after the opening (pilot assumptions) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `recoverai` | Compose database service |
 
 TMS keys are per tenant and never belong in configuration files. `.env` is git-ignored; only

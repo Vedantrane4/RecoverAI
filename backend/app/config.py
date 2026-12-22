@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     operation_lease_seconds: float = Field(default=30.0, ge=1, le=600)
     # Evaluator conversation IDs (and the encrypted key they reference) and customer chat links expire.
     eval_session_hours: float = Field(default=24.0, gt=0, le=168)
+    # Pilot assumptions (configurable, to confirm with operations): one reminder, then desk handoff.
+    reminder_minutes: float = Field(default=20.0, gt=0, le=1440)
+    handoff_minutes: float = Field(default=60.0, gt=0, le=2880)
     web_session_hours: float = Field(default=24.0, gt=0, le=168)
 
     model_provider: Literal["fake", "openai", "anthropic", "bedrock"] = "fake"

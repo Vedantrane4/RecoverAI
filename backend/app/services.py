@@ -19,6 +19,7 @@ from app.ingest import IngestionService
 from app.llm.fake import FakeModel, IntentModel
 from app.models import Tenant
 from app.operations import OperationPolicy, OperationService
+from app.safety import SafetyService
 from app.secrets import KeyResolver, MissingSecret
 from app.tms.client import RetryPolicy, TMSClient
 from app.tms.fake import FakeTMS
@@ -46,6 +47,7 @@ class Services:
     worker_id: str = field(default_factory=lambda: f"{socket.gethostname()}-{os.getpid()}")
     operations: OperationService = field(init=False)
     chat: ChatService = field(init=False)
+    safety: SafetyService = field(init=False)
     keybox: KeyBox = field(init=False)
 
     def __post_init__(self) -> None:
@@ -66,6 +68,12 @@ class Services:
             web_session_ttl=timedelta(hours=self.settings.web_session_hours),
             credential_ttl=timedelta(hours=self.settings.eval_session_hours),
             client_for_tenant=self.tms_client, model=self.model)
+        self.safety = SafetyService(
+            self.sessionmaker, self.clock, self.tms_client, secret=secret or FAKE_MODE_DEV_SECRET,
+            worker_id=self.worker_id, reminder_after=timedelta(minutes=self.settings.reminder_minutes),
+            handoff_after=timedelta(minutes=self.settings.handoff_minutes), data_source=self.data_source,
+            turn_lock=self.chat._turn_lock)
+        self.chat.safety = self.safety
 
     @property
     def data_source(self) -> str:
