@@ -112,10 +112,10 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         await _prepaid(ctx)
         return
     if it.intent == "not_mine":
-        if pending is not None:
-            await svc._withdraw(conv)
+        # Doubt is never consent: ask one clear yes/no return question (a read-back). Only an explicit
+        # "yes" to it confirms the RTO; "someone at home ordered it" / "deliver it" withdraws it.
         await svc._timeline(conv, "customer", "refusal.ownership_uncertain", {})
-        ctx.say("refused.not_mine")  # a courier remark or doubt is evidence, never consent to return
+        await _propose(ctx, "rto", {"reason": "customer_confirmed_refusal"}, "refused.not_mine")
         return
     if it.intent == "rto_request":
         await _propose(ctx, "rto", {"reason": "customer_confirmed_refusal"}, "rto.readback")
@@ -148,12 +148,15 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
             await svc._withdraw(conv)
             ctx.say("deny.ask_again" if pending.action == "reattempt" else _question(ctx, None))
             return
-        if ctx.group == "refused":
-            ctx.say("refused.not_mine")
-            return
         if ctx.group == "cod":
             ctx.say("ask.cod")
             return
+        # A plain refusal with nothing pending: close politely, keep the door open, change nothing.
+        async with svc._sm() as session, session.begin():
+            await session.execute(update(Conversation).where(Conversation.id == conv.id).values(state="CLOSED"))
+        await svc._timeline(conv, "customer", "conversation.closed_politely", {"reason": "refusal"})
+        ctx.say("close.refusal")
+        return
     if conv.state in {"VERIFIED", "REVIEW"}:
         await _status(ctx, latest)
         return

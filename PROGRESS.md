@@ -7,7 +7,7 @@
 - [x] P4 • Resolve multilingual cases (gate passed in tests and live: address, prepaid, RTO, re-attempt)
 - [x] P5 • Handle silence and safety (gate passed; STOP verified live; reminder timers fake-clock only by design)
 - [x] P6 • Give the desk control (gate passed in tests and live through nginx with two browser sessions)
-- [ ] P7 • Evaluate and ship
+- [ ] P7 • Evaluate and ship (in progress: replay benchmark done 97.7% strict; challenge suite, Gemini, cost, tone, deployment, voice, demo pending)
 
 ## Evidence log
 
@@ -25,6 +25,22 @@ P4 | see git log (P4 commit) | `pytest -q` (SQLite); `docker compose exec api py
 P5 | see git log (P5 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0006); live `/opt-out` probe (sandbox B); `tools/eval_smoke.py` ×2 live (STOP, insult containing "stop"); frontend; scorer; live-mode check; hygiene | Backend 228 passed / 0 failed on SQLite and 228 / 0 on PostgreSQL 16 (18 new P5 tests). Frontend 8 / 0. Scorer 5 / 0. Live-mode config exit 1. | Probe: `/opt-out {}` → `opted_out: true` + `CUSTOMER_OPTED_OUT`; same-key replay adds nothing; **a new key adds a second event**; later writes → 409 `OPTED_OUT`. Live evaluator: "STOP" → one receipt; "STOP", "tomorrow morning", "yes" → no replies; TMS read directly: 1 new event `CUSTOMER_OPTED_OUT`, `opted_out=True`, no booking; job `tms_opt_out DONE verified_response`. Live insult "stop wasting my time, useless" → polite close, 0 remote events, `opted_out=False`. | Reminder and handoff are not exercised live by design (production timers are 20/60 min; the playbook forbids shortening them for demos). They are covered with the fake clock, competing workers and restarts. | P6 • ops console. |
 
 P6 | see git log (P6 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0007); `npm test`; `npm run build`; `app.cli.operators add` ×2; `tools/ops_smoke.py` live through nginx; scorer; live-mode check; hygiene | Backend 241 passed / 0 failed on SQLite and 241 / 0 on PostgreSQL 16 (13 new P6 tests). Frontend 12 / 0 (4 new console tests), build OK. | Live, real sandbox data, two cookie jars: KPI "contacted" (19 of 19) → queue filtered by KPI + AWB → 1 case → browser 1 takeover 200; browser 2 takeover 409 showing the owner `operator:fatima`; customer message while owned → bot replies `[]`; human reply 200; browser 2 timeline `opening.sent, model.consulted, operator.takeover, customer.message_for_human, operator.message`; outbound senders `bot, bot, operator:fatima` (no bot message after the takeover); browser 2 SSE resumed from Last-Event-ID 94 received `operator.takeover, customer.message_for_human, operator.message`. **GATE PASS** | Tone is not configurable: one reviewed template set per language (cut, as the playbook allows for complex brand editing). Cost and delivered rescues show N/A: no cost inputs or delivery events. | P7 • replay benchmark, challenge suite, deployment. |
+
+P7 (step 1: replay) | see git log | `python -m app.cli.replay` (300 cases); `tools/score.py`; `tools/replay_report.py`; `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `npm test` | Replay: baseline action 84.3% / strict 48.7% / sequence 34.1% → **action 97.7% / strict 97.7% / sequence 96.9%, 0 explicit safety failures, 0 unreviewed**. Backend 246 passed / 0 failed on SQLite; 245 passed + 1 skipped (scorer not in the API image) on PostgreSQL. Frontend 12 / 0. | — (offline replay on the fake TMS) | 7 remaining misses (redirect 4, close_politely 2, opt_out 1), none with a write. Wording not human-reviewed. | Challenge suite, Gemini fallback, cost per rescue, tone, deployment. |
+
+### P7 step 1 details (replay)
+
+See `docs/evaluation.md` for the method, results by language and action, and the fixes.
+**Changed paths:** `backend/app/cli/replay.py`, `tools/replay_report.py`, `backend/tests/test_replay.py` (new);
+`backend/app/{address,nlu,intent,chat_flows,templates}.py`, `backend/app/tms/fake.py` (`serviceable_all`);
+`backend/tests/test_p4_flows.py`; `docs/evaluation.md`.
+**Intentional behaviour changes and their tests:** "not my order" now asks one yes/no return read-back, so
+"not my order" + "yes" produces one RTO (previously no write). The P4 test case asserting zero writes for that
+sequence was replaced by a doubt-only case (still zero writes) plus new tests: doubt → yes = one RTO, doubt →
+"please deliver" = no RTO. Also tested: plain refusal → polite close with no write. The no-write-on-doubt rule
+(challenge 20) is unchanged. Bug found by a new test and fixed: "my brother ordered it, please deliver it" was
+read as doubt about ownership. The off-topic-by-absence rule now runs only after the model (caught by the P4
+model-boundary tests).
 
 ### P6 details
 
