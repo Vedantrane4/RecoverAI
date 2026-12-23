@@ -1,1 +1,79 @@
 @import "tailwindcss";
+
+/*
+ * RecoverAI theme with an AccioJob-inspired palette: deep navy ink, indigo-violet primary and a warm orange accent.
+ * Change the hex values here to retheme every screen (console and customer chat).
+ * No web fonts are loaded on purpose: the customer chat makes no third-party requests.
+ */
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil",
+    "Helvetica Neue", Arial, sans-serif;
+
+  --color-brand-50: #eef1ff;
+  --color-brand-100: #e0e5ff;
+  --color-brand-200: #c6ceff;
+  --color-brand-300: #a2abff;
+  --color-brand-400: #7f80fb;
+  --color-brand-500: #6360f3;
+  --color-brand-600: #5243e6;
+  --color-brand-700: #4535cb;
+  --color-brand-800: #392da4;
+  --color-brand-900: #302a82;
+  --color-brand-950: #1c184c;
+
+  --color-ink-700: #1f2550;
+  --color-ink-800: #141a3d;
+  --color-ink-900: #0b1030;
+
+  --color-accent-400: #ff9a4d;
+  --color-accent-500: #ff7a1a;
+  --color-accent-600: #ea620a;
+
+  --animate-fade-up: fade-up 0.35s ease-out both;
+  --animate-pop: pop 0.25s ease-out both;
+  --animate-blink: blink 1.2s infinite both;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes blink {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-2px); }
+  }
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-slate-50 text-slate-900 font-sans; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-500; }
+  ::selection { @apply bg-brand-200 text-brand-950; }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-brand-600 to-brand-500 px-4 py-2
+      text-sm font-semibold text-white shadow-md shadow-brand-600/25 transition hover:shadow-lg hover:shadow-brand-600/30
+      hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm
+      font-medium text-slate-700 transition hover:border-brand-300 hover:text-brand-700;
+  }
+  .field {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm transition
+      placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 focus:outline-none
+      disabled:bg-slate-50 disabled:text-slate-400;
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-sm;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
