@@ -112,7 +112,7 @@ def main() -> int:
           f"new timeline events={[e.get('event') for e in new]}")
     addr = after.get("address") or {}
     print(f"remote address fields={sorted(addr)} payment_mode={after.get('payment_mode')} "
-          f"payment_link={'present' if after.get('payment_link') else 'none'}")
+          f"payment_link={'present' if after.get('payment_link') else 'none'} opted_out={after.get('opted_out')}")
     print(f"conversation_id length {len(cid)} (opaque; not printed)")
     return 0 if len(new) == 1 else 2  # exactly one remote effect for the conversation
 

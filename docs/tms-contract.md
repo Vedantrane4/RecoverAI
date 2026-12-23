@@ -87,9 +87,16 @@ Rejections: unserviceable PIN → 422 `NOT_SERVICEABLE`; missing address keys �
 `{"mode":"cod"}` → 422 `BAD_MODE`. A second `/rto` with a new key on an RTO'd shipment returns 200.
 The agent never shows or invents the payment URL; the TMS sends it.
 
+## Opt-out (confirmed in P5, private tenant B)
+
+`POST /v1/shipments/{awb}/opt-out {}` → 200 shipment summary with `"opted_out": true`; timeline
+`CUSTOMER_OPTED_OUT` (empty detail). Same-key replay: no new event. **A new key on an already
+opted-out shipment adds a second `CUSTOMER_OPTED_OUT` event**, so the sync uses one stable key and
+checks `opted_out` before any resend. Any other write afterwards → 409 `OPTED_OUT`.
+
 ## Not yet confirmed
 
-`/opt-out` response and timeline event (P5), and the `POST /v1/webhooks` response / `ndr.created` payload.
+`POST /v1/webhooks` response / `ndr.created` payload (needs a public URL, P7).
 
 ## Observed reliability
 

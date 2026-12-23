@@ -2,7 +2,7 @@
 
     python -m app.worker                 # loop: operations every --ops-interval s, NDR poll every --interval s
     python -m app.worker --once          # one NDR poll per tenant, print stats, exit
-    python -m app.worker --ops-once      # restart recovery + all due operations once, print outcomes, exit
+    python -m app.worker --ops-once      # restart recovery + all due operations and jobs once, print, exit
 
 On start (and every cycle) expired operation leases are recovered, so a crash between a TMS
 commit and recording its result is reconciled against the shipment timeline.
@@ -66,6 +66,8 @@ async def main(argv: list[str] | None = None) -> int:
         if args.ops_once:
             for op in await svc.operations.run_due():
                 print(f"op {op.id[:8]} {op.status} reason={op.review_reason} attempts={op.attempts}")
+            for job_type, status, result in await svc.safety.run_due():
+                print(f"job {job_type} {status} {result}")
             return 0
         if args.once:
             for name, stats in (await poll_all(svc, args.tenant)).items():
@@ -76,6 +78,7 @@ async def main(argv: list[str] | None = None) -> int:
         while True:
             try:
                 await svc.operations.run_due()
+                await svc.safety.run_due()  # reminders, silent handoffs, TMS opt-out sync
                 if not args.no_poll and time.monotonic() - last_poll >= args.interval:
                     last_poll = time.monotonic()
                     for name, stats in (await poll_all(svc, args.tenant)).items():

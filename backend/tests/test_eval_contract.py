@@ -205,7 +205,9 @@ async def test_stop_sends_one_receipt_then_nothing(h: Harness) -> None:
     assert await h.say(cid, "STOP") == ["Okay, we will not message you again about this order."]
     assert await h.say(cid, "tomorrow morning") == []
     assert await h.say(cid, "yes") == []
-    assert h.tms.writes() == []
+    # P5: exactly one TMS opt-out, and nothing else is ever written.
+    assert [w.path.rsplit("/", 1)[-1] for w in h.tms.writes()] == ["opt-out"]
+    assert h.tms.tenant(KEY_1).shipments[ndr["awb"]]["opted_out"] is True
 
 
 # ---- error paths ------------------------------------------------------------------------

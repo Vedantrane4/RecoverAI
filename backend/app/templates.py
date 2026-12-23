@@ -239,6 +239,10 @@ P4_TEMPLATES: dict[str, dict[str, str]] = {
         "close.polite": "சிரமத்திற்கு மன்னிக்கவும். இங்கே நிறுத்துகிறேன். இந்த டெலிவரிக்கு உதவி தேவைப்பட்டால் இங்கே பதில் அனுப்பவும் அல்லது {brand} உதவி மையத்தை தொடர்பு கொள்ளவும்.",
     },
 }
+P4_TEMPLATES["en"]["reminder.prefix"] = "Just checking in from {brand} about order {awb}."
+P4_TEMPLATES["hinglish"]["reminder.prefix"] = "{brand} se ek reminder, order {awb} ke baare mein."
+P4_TEMPLATES["hi"]["reminder.prefix"] = "{brand} की ओर से ऑर्डर {awb} के बारे में एक याद दिलाना।"
+P4_TEMPLATES["ta"]["reminder.prefix"] = "ஆர்டர் {awb} பற்றி {brand} சார்பாக ஒரு நினைவூட்டல்."
 for _lang, _extra in P4_TEMPLATES.items():
     TEMPLATES[_lang].update(_extra)
 

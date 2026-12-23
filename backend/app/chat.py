@@ -97,6 +97,7 @@ class ChatService:
         self.credential_ttl = credential_ttl
         self._client_for_tenant = client_for_tenant
         self.model = model
+        self.safety: Any = None  # set by the composition root (SafetyService)
 
     # ---- sessions ---------------------------------------------------------------------
     async def start_eval(self, awb: str, api_key: str) -> tuple[str, list[str]]:
@@ -125,8 +126,8 @@ class ChatService:
         token = await self.create_session(conv.id, "eval")
         if opening_existed:
             last = await self._last_outbound(conv.id)
-            return token, [last or opening]
-        return token, [opening]
+            return token, [t for t in [last or opening] if t]
+        return token, [t for t in [opening] if t]  # suppressed recipient: no opening at all
 
     async def _tenant_for_key(self, api_key: str) -> Tenant:
         fp = key_fingerprint(api_key)
@@ -183,7 +184,11 @@ class ChatService:
         return sorted(rows, key=lambda m: m.created_at)[-1].protected_text if rows else None
 
     async def ensure_opening(self, conversation_id: str) -> str:
-        """One opening per conversation (unique send_id). Language-neutral when preference is unknown."""
+        """One opening per conversation (unique send_id). Language-neutral when preference is unknown.
+        Returns "" and sends nothing for a suppressed recipient. Schedules one reminder and one handoff."""
+        if self.safety is not None and await self.safety.suppress_if_listed(conversation_id):
+            return ""
+        created = False
         async with self._sm() as session, session.begin():
             existing = (await session.execute(select(Message).where(
                 Message.conversation_id == conversation_id, Message.send_id == "opening"))).scalar_one_or_none()
@@ -208,6 +213,9 @@ class ChatService:
                                       created_at=self._clock.now()))
             if conv.state == "OPEN":
                 conv.state = "COLLECTING"
+            created = True
+        if created and self.safety is not None:
+            await self.safety.schedule_followups(conversation_id)
         return opening
 
     # ---- turns ------------------------------------------------------------------------
@@ -235,6 +243,8 @@ class ChatService:
             turn = _Turn(replies=[])
             fresh = await self._store_inbound(conversation_id, text_in, inbound_id, channel)
             if fresh:
+                if self.safety is not None:
+                    await self.safety.on_customer_reply(conversation_id)  # any reply cancels the nudge
                 await self._decide(conversation_id, text_in, turn)
             await self._persist_replies(conversation_id, turn)
             return await self._new_outbound(conversation_id, before, turn)
@@ -244,8 +254,18 @@ class ChatService:
 
         await decide(self, conversation_id, text_in, turn)
 
+    async def _enabled_languages(self, conv: Conversation) -> list[str]:
+        from app.models import BrandPolicy
+
+        async with self._sm() as session:
+            brand = (await session.execute(select(NdrEvent.brand).where(NdrEvent.id == conv.ndr_event_id))).scalar_one()
+            row = (await session.execute(select(BrandPolicy).where(BrandPolicy.tenant_id == conv.tenant_id,
+                                                                   BrandPolicy.brand == (brand or "")))).scalar_one_or_none()
+        return list(row.enabled_languages) if row and row.enabled_languages else ["en", "hinglish", "hi", "ta"]
+
     async def _update_language(self, conv: Conversation, it: Any) -> str:
         current = conv.language
+        enabled = await self._enabled_languages(conv)
         new = current
         if it.intent == "language":
             new = it.language
@@ -255,6 +275,8 @@ class ChatService:
             # A short Latin "ok" must not switch away from a previous Tamil or Hindi conversation.
             if not (current in ("hi", "ta") and not it.meaningful):
                 new = it.language
+        if new is not None and new not in enabled:
+            new = current if current in enabled else enabled[0]  # brand disabled this language
         if new != current:
             async with self._sm() as session, session.begin():
                 await session.execute(update(Conversation).where(Conversation.id == conv.id).values(language=new))
@@ -313,6 +335,15 @@ class ChatService:
             return
         async with self._sm() as session, session.begin():
             conv = await session.get(Conversation, conversation_id)
+            if self.safety is not None and await self.safety.is_suppressed(session, conv):
+                # After STOP only the single receipt from the triggering turn may be written.
+                turn.replies = [r for r in turn.replies if r[0] == "stop.receipt"]
+            elif conv.owner != "bot" and turn.replies:
+                # A person took over while this reply was being drafted: discard it, never race the operator.
+                session.add(TimelineEvent(tenant_id=conv.tenant_id, conversation_id=conv.id, actor="bot",
+                                          event_type="draft.discarded", data={"replies": len(turn.replies)},
+                                          created_at=self._clock.now()))
+                turn.replies = []
             for kind, reply in turn.replies:
                 session.add(Message(tenant_id=conv.tenant_id, conversation_id=conversation_id, direction="out",
                                     sender="bot", send_id=f"bot:{uuid.uuid4()}", kind=kind, language=conv.language,

@@ -100,6 +100,68 @@ class BrandPolicy(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Job(Base):
+    """Durable scheduled work. Unique per (conversation, job_type): one reminder, one handoff,
+    one TMS opt-out sync per conversation, whatever the number of workers or restarts."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "job_type", name="uq_jobs_conversation_type"),
+        Index("ix_jobs_status_due", "status", "due_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # also the Idempotency-Key for TMS jobs
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    job_type: Mapped[str] = mapped_column(String(32))  # reminder | handoff | tms_opt_out
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # PENDING | RUNNING | DONE | CANCELLED | FAILED
+    status: Mapped[str] = mapped_column(String(16), default="PENDING")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_owner: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OptOut(Base):
+    """Recipient-level suppression. ``recipient_token`` is an HMAC of the phone number scoped to the
+    tenant; the phone itself is not stored here. Any conversation for the same recipient is suppressed."""
+
+    __tablename__ = "opt_outs"
+    __table_args__ = (UniqueConstraint("tenant_id", "recipient_token", name="uq_opt_outs_tenant_recipient"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    recipient_token: Mapped[str] = mapped_column(String(64))
+    source_conversation_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Operator(Base):
+    """Desk user. ``tenant_ids`` limits which tenants they can read, stream or change ("*" = all)."""
+
+    __tablename__ = "operators"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[str] = mapped_column(String(16))  # operator | admin (admin may edit brand policy)
+    tenant_ids: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OperatorSession(Base):
+    __tablename__ = "operator_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 of the cookie value
+    operator_id: Mapped[str] = mapped_column(ForeignKey("operators.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ChatSession(Base):
     """Opaque, expiring handle to a conversation. Evaluator conversation IDs and customer chat
     links are both sessions; the token is never derived from the conversation or the key."""

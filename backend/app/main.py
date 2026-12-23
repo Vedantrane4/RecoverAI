@@ -20,6 +20,7 @@ from app.db import ping
 from app.llm.fake import IntentModel
 from app.models import Tenant
 from app.observability import RequestIdMiddleware, configure_logging, install_error_handlers
+from app.ops_routes import install_ops
 from app.routes import install_routes
 from app.secrets import KeyResolver
 from app.services import Services, build_services  # noqa: F401  (re-exported)
@@ -61,6 +62,7 @@ def create_app(
 
     install_error_handlers(app)
     install_routes(app)
+    install_ops(app)
     if settings.allowed_origins:
         app.add_middleware(
             CORSMiddleware,
