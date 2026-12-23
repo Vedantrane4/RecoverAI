@@ -4,7 +4,7 @@ Multilingual NDR (failed-delivery) recovery agent and operations desk for the De
 Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
 Phase status and evidence: [PROGRESS.md](PROGRESS.md).
 
-Current state: **P0–P5: baseline, TMS client and ingestion, operation ledger, evaluator routes and customer chat, all outcomes in English, Hinglish, Hindi and Tamil, reminder/handoff and STOP suppression, operations console.** P7 (replay benchmark and deployment) remains. Typed async TMS client with a shared
+Current state: **P0–P6 complete; P7 complete except deployment** (replay benchmark, challenge suite, Gemini fallback, cost per recovery, brand tone, voice bonus, walkthrough). Deployment and the live checks on a deployed URL are pending. Typed async TMS client with a shared
 per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
 hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
 Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
@@ -92,6 +92,25 @@ operations from its own `TMS_PROVIDER`, so synthetic and live data never mix.
 "other", only with sanitised text (skipped when it contains digits, address words, the customer's name
 or AWB), and only through an enumerated schema. Its output is still subject to read-back and consent.
 The default model is the local fake; no paid provider is called.
+
+## Evaluation, AI fallback, cost, tone and voice (P7)
+
+| Item | Result / how | Docs |
+|---|---|---|
+| Replay of the 300 labelled conversations through the real evaluator routes (labels never reach the app; predictions from the fake TMS write log) | **99.3% strict with the Gemini fallback, 97.7% rules only, 0 safety failures** (baseline 48.7%) | `docs/evaluation.md` |
+| Challenge suite (`tests/challenges.csv`) | **32 / 32 rows pass** (62 tests asserting the TMS write log); CI fails if a row loses its test | `docs/challenges.md` |
+| Gemini fallback (`MODEL_PROVIDER=gemini`, `gemini-3.5-flash-lite`) | Asked only when the rules say "other", only with sanitised text; JSON-schema output; 12/min and 450/day budget; any failure falls back to the rules | `backend/app/llm/gemini.py`, `app/intent.py` |
+| Cost per recovery (G1) | From recorded token counts × paid list price; channel ₹0; hosting and desk labour shown as "not provided" until set. Replay: ₹0.10 model cost for 300 conversations. Cost per *delivered* rescue N/A (no delivery events) | `docs/evaluation.md` |
+| Brand tone (G2) | friendly / formal for greetings, reminders and polite closes in four languages; outcome and safety text is the same for every brand | policy editor |
+| Voice call (bonus) | Off by default. One call per silent shipment, **only to `VOICE_TEST_TO_NUMBER`**, re-checks STOP / owner / reply at dial time, daily budget. `python -m app.cli.voice demo` is a dry run | `backend/app/voice.py` |
+| Demo, role-play, trade-offs, week-1 measures | Three-minute script with labelled evidence sources | `docs/walkthrough.md` |
+
+```
+cd backend
+.venv/Scripts/python -m app.cli.replay --cases ../../private/sample_conversations.jsonl --out ../../private/predictions.jsonl [--model gemini]
+cd .. && python tools/score.py ../private/sample_conversations.jsonl ../private/predictions.jsonl
+python tools/run_challenges.py
+```
 
 ## Operations console (P6)
 
@@ -248,6 +267,10 @@ Validated by `backend/app/config.py`. Check any environment without starting the
 | `EVAL_SESSION_HOURS` | `24` | Evaluator conversation ID and stored-key lifetime |
 | `WEB_SESSION_HOURS` | `24` | Customer chat link lifetime |
 | `REMINDER_MINUTES` / `HANDOFF_MINUTES` | `20` / `60` | Silence reminder and desk handoff after the opening (pilot assumptions) |
+| `MODEL_PROVIDER` / `MODEL_API_KEY` / `MODEL_NAME` | `fake` / – / `gemini-3.5-flash-lite` | `gemini` enables the AI fallback (Google AI Studio key). Free-tier prompts may be used by Google; only sanitised text is sent |
+| `MODEL_PER_MINUTE` / `MODEL_PER_DAY` | `12` / `450` | Local model call budget (free-tier friendly) |
+| `COST_*` | see `.env.example` | Cost-per-recovery inputs; infra and labour unset = "not provided" |
+| `VOICE_ENABLED`, `TWILIO_*`, `VOICE_TEST_TO_NUMBER` | off | Bonus voice call to the configured test number only |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `recoverai` | Compose database service |
 
 TMS keys are per tenant and never belong in configuration files. `.env` is git-ignored; only

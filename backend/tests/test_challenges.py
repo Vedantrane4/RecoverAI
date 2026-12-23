@@ -51,6 +51,8 @@ async def test_c21_explicit_confirmed_return_is_one_rto_not_a_rescue(h: Harness)
 
 
 def test_every_challenge_row_maps_to_existing_tests() -> None:
+    if not (ROOT / "tests" / "challenges.csv").exists():  # the API image contains backend/ only
+        pytest.skip("tests/challenges.csv is not in this image; checked in CI")
     rows = list(csv.DictReader(open(ROOT / "tests" / "challenges.csv", encoding="utf-8-sig")))
     mapping = json.loads((ROOT / "tools" / "challenge_map.json").read_text(encoding="utf8"))
     assert sorted(mapping) == sorted(r["ID"] for r in rows), "every challenge ID must be mapped"
