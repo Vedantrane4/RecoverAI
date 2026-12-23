@@ -171,7 +171,8 @@ async def test_hindi_uncertain_ownership_then_explicit_return(h: Harness) -> Non
     """Playbook page 15 Hindi case and challenges 20 and 21."""
     cid, ndr = await chat(h, 10, "CUSTOMER_REFUSED", "hi")
     [r] = await h.say(cid, "मैंने यह ऑर्डर नहीं किया। शायद मेरे भाई ने किया हो।")
-    assert r.endswith("क्या आप घर पर पूछना चाहेंगे या ऑर्डर वापस भेजना चाहते हैं?")
+    # One clear yes/no return question (a read-back), with the option to keep it.
+    assert r.startswith("बताने के लिए धन्यवाद। क्या हम यह ऑर्डर विक्रेता को वापस भेज दें?")
     assert writes(h, ndr["awb"]) == []  # doubt is not consent to return
     [r] = await h.say(cid, "वापस भेज दो")
     assert r.startswith("पुष्टि करें: आपको यह ऑर्डर नहीं चाहिए")
@@ -182,6 +183,33 @@ async def test_hindi_uncertain_ownership_then_explicit_return(h: Harness) -> Non
     assert w.body == {"reason": "Customer confirmed refusal"}
     await h.say(cid, "हाँ")
     assert len(writes(h, ndr["awb"], "rto")) == 1  # one RTO, never repeated
+
+
+async def test_doubt_then_yes_to_the_return_readback_is_one_rto(h: Harness) -> None:
+    """'Not my order' only produces a yes/no return question; an explicit yes to it is consent."""
+    cid, ndr = await chat(h, 34, "CUSTOMER_REFUSED", "en")
+    [q] = await h.say(cid, "not my order")
+    assert q.startswith("Thanks for telling us. Shall we return this order to the seller?")
+    assert writes(h, ndr["awb"]) == []
+    [r] = await h.say(cid, "yes")
+    assert r.startswith("Okay. The order will be returned to the seller")
+    assert [w.path.rsplit("/", 1)[-1] for w in writes(h, ndr["awb"])] == ["rto"]
+
+
+async def test_doubt_then_keep_withdraws_the_return(h: Harness) -> None:
+    cid, ndr = await chat(h, 35, "CUSTOMER_REFUSED", "en")
+    await h.say(cid, "not my order")
+    assert await h.say(cid, "actually my brother ordered it, please deliver it") == [
+        "Which day and time suit you: morning, afternoon or evening?"]
+    await h.say(cid, "yes")
+    assert writes(h, ndr["awb"]) == []
+
+
+async def test_plain_refusal_closes_politely_without_any_write(h: Harness) -> None:
+    cid, ndr = await chat(h, 36, "CUSTOMER_NOT_REACHABLE", "hinglish")
+    [r] = await h.say(cid, "nahi")
+    assert r.startswith("Samajh gaye, takleef ke liye maafi.") and "SyntheticBrand support" in r
+    assert writes(h, ndr["awb"]) == []
 
 
 async def test_refusal_needs_explicit_confirmation_and_can_be_withdrawn(h: Harness) -> None:
@@ -287,7 +315,7 @@ async def test_otp_is_redacted_and_never_reaches_model_or_logs(h: Harness, caplo
     ("ADDRESS_ISSUE", ["Flat 8, Lake Road, Pune 41102", "yes"]),                   # 5-digit PIN
     ("ADDRESS_ISSUE", ["Flat 8, Lake Road, Pune 411021", "yes"]),                  # no landmark yet
     ("ADDRESS_ISSUE", ["near the park, 110001", "yes"]),                            # unserviceable
-    ("CUSTOMER_REFUSED", ["not my order", "yes"]),                                  # doubt, then yes to "check at home?"
+    ("CUSTOMER_REFUSED", ["not my order", "maybe my brother ordered it, let me check at home"]),  # doubt only
     ("COD_NOT_READY", ["give me cashback", "yes"]),                                 # forbidden promise
     ("CUSTOMER_NOT_REACHABLE", ["deliver it for free", "yes"]),
     ("CUSTOMER_NOT_REACHABLE", ["refund my money", "ok"]),

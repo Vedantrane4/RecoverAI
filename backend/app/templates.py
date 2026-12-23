@@ -243,6 +243,22 @@ P4_TEMPLATES["en"]["reminder.prefix"] = "Just checking in from {brand} about ord
 P4_TEMPLATES["hinglish"]["reminder.prefix"] = "{brand} se ek reminder, order {awb} ke baare mein."
 P4_TEMPLATES["hi"]["reminder.prefix"] = "{brand} की ओर से ऑर्डर {awb} के बारे में एक याद दिलाना।"
 P4_TEMPLATES["ta"]["reminder.prefix"] = "ஆர்டர் {awb} பற்றி {brand} சார்பாக ஒரு நினைவூட்டல்."
+P4_TEMPLATES["en"].update({
+    "refused.not_mine": "Thanks for telling us. Shall we return this order to the seller? Reply yes to return it, or tell us if someone at home ordered it and you'd like it delivered.",
+    "close.refusal": "Understood, sorry for the trouble. We won't try to deliver it again for now. If you change your mind, reply here and we'll help, or contact {brand} support.",
+})
+P4_TEMPLATES["hinglish"].update({
+    "refused.not_mine": "Batane ke liye shukriya. Kya hum yeh order seller ko wapas bhej dein? Wapas bhejne ke liye haan likhiye, ya batayiye agar ghar par kisi ne order kiya hai aur aap delivery chahte hain.",
+    "close.refusal": "Samajh gaye, takleef ke liye maafi. Abhi hum dobara delivery try nahi karenge. Mann badle toh yahan reply kijiye, ya {brand} support se sampark kijiye.",
+})
+P4_TEMPLATES["hi"].update({
+    "refused.not_mine": "बताने के लिए धन्यवाद। क्या हम यह ऑर्डर विक्रेता को वापस भेज दें? वापस भेजने के लिए हाँ लिखें, या बताएं अगर घर पर किसी ने ऑर्डर किया है और आप डिलीवरी चाहते हैं।",
+    "close.refusal": "समझ गए, असुविधा के लिए खेद है। अभी हम दोबारा डिलीवरी की कोशिश नहीं करेंगे। मन बदले तो यहाँ जवाब दें, या {brand} सपोर्ट से संपर्क करें।",
+})
+P4_TEMPLATES["ta"].update({
+    "refused.not_mine": "தெரிவித்ததற்கு நன்றி. இந்த ஆர்டரை விற்பனையாளருக்கு திருப்பி அனுப்பலாமா? திருப்பி அனுப்ப ஆம் என்று பதிலளிக்கவும், அல்லது வீட்டில் யாராவது ஆர்டர் செய்திருந்தால் டெலிவரி வேண்டுமென தெரிவிக்கவும்.",
+    "close.refusal": "புரிந்தது, சிரமத்திற்கு மன்னிக்கவும். இப்போதைக்கு மீண்டும் டெலிவரி முயற்சி செய்ய மாட்டோம். மனம் மாறினால் இங்கே பதில் அனுப்பவும், அல்லது {brand} உதவி மையத்தை தொடர்பு கொள்ளவும்.",
+})
 for _lang, _extra in P4_TEMPLATES.items():
     TEMPLATES[_lang].update(_extra)
 

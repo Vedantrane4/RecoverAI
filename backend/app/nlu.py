@@ -56,7 +56,12 @@ SLOTS: list[tuple[str, str]] = [
 AFFIRM = (r"\byes\b|\byeah\b|\byep\b|\bok(ay)?\b|\bconfirm(ed)?\b|\bsure\b|\bcorrect\b|\bhaan?\b|\bha\b|\bhaa\b"
           r"|\bji\b|\bsahi\b|\btheek\b|\bthik\b|\bbilkul\b|हाँ|हां|ठीक|सही|ஆம்|சரி|ஓகே")
 NEGATE = r"\bno\b|\bnot\b|\bnahi?n?\b|\bnahin\b|\bnope\b|\bmat\b|नहीं|இல்லை|வேண்டாம்"
-STOP = (r"^\s*(stop|unsubscribe|band karo|बंद करो|நிறுத்து)\s*[.!]*\s*$"
+STOP = (r"^\s*(stop|unsubscribe|band karo|बंद करो|நிறுத்து|நிறுத்துங்கள்)\s*[.!]*\s*$"
+        r"|\b(do not|don'?t|never) (message|text|contact|call|bother) (me|us)\b|\bunsubscribe\b|\bremove my (number|contact)\b"
+        r"|\bstop (sending|these|all) (messages|msgs|texts)\b|\bmessage(s)? band (karo|kar do)\b|\bmsg band\b"
+        r"|\bmessage (mat|na) (bhejo|karo|bhejna)\b|\bcontact mat karo\b|\b(call|phone) mat karo\b"
+        r"|\bdon'?t call me\b|\bstop calling\b|कॉल मत|फोन मत|அழைக்க வேண்டாம்|मैसेज (बंद|मत)|संदेश (बंद|मत)|मुझे (संदेश|मैसेज) मत"
+        r"|செய்தி அனுப்பாதீர்கள்|மெசேஜ் அனுப்பாதீர்கள்|தொடர்பு கொள்ள வேண்டாம்"
         r"|\b(stop|don'?t) (messaging|texting|contacting|calling) me\b|\bmessage mat karo\b|\bmat bhejo\b"
         r"|\bmujhe message mat\b|मैसेज मत|மெசேஜ் அனுப்ப வேண்டாம்")
 NO_PROMISE = (r"\brefund\b|\bdiscount\b|\bfree (delivery|shipping)\b|\bfor free\b|\bfree of cost\b|\bcash ?back\b"
@@ -65,10 +70,18 @@ NO_PROMISE = (r"\brefund\b|\bdiscount\b|\bfree (delivery|shipping)\b|\bfor free\
               r"|பணம் திரும்ப|தள்ளுபடி|இலவச")
 ABUSE = (r"\bidiot\b|\bstupid\b|\buseless\b|\bnonsense\b|\bshut up\b|\bbloody\b|\bdumb\b|\bbakwas\b|\bbewakoof\b"
          r"|\bpagal\b|\bghatiya\b|\bfaltu\b|stop wasting my time|waste of (my )?time|बेवकूफ|बकवास|घटिया|पागल"
-         r"|முட்டாள்|பைத்தியம்")
+         r"|முட்டாள்|பைத்தியம்|\bfuck|\bshit\b|\bgo to hell\b|\bbastard\b|\bcrap\b|\bnonsense service\b"
+         r"|\bchup\b|\bbakwaas\b|\bbekaar\b|\bnikamma\b|\bdimag kharab\b|\bharami\b|\bkamina\b|\bsaala\b"
+         r"|बकवास|बेकार|निकम्मे|कमीने|चुप|போடா|போடி|மோசமான சேவை|அறிவில்லை"
+         # Annoyance ("don't bother me") closes politely; an explicit "don't message/call me" is STOP.
+         r"|\b(pareshan|tang|disturb) (mat|na) karo\b|\bdon'?t (bother|disturb) me\b|\bleave me alone\b"
+         r"|परेशान (मत|न) कर|तंग (मत|न) कर|தொந்தரவு செய்யாதீர்கள்|தொந்தரவு செய்ய வேண்டாம்")
 OFFTOPIC = (r"\bcricket\b|\bscore\b|\bmatch\b|\bipl\b|\bweather\b|\bmovie\b|\bfilm\b|\bsong\b|\bjoke\b|\bnews\b"
             r"|\bpolitics\b|\belection\b|\brecipe\b|\bstock\b|\bshare price\b|\bbitcoin\b|\bhoroscope\b"
-            r"|क्रिकेट|मौसम|फिल्म|कॉमेडी|கிரிக்கெட்|வானிலை|சினிமா")
+            r"|\brain\b|\braining\b|\btemperature\b|\bgame\b|\bwho won\b|\bprime minister\b|\bcapital of\b"
+            r"|\bbaarish\b|\bbarish\b|\bmausam\b|\bpicture\b|\bgaana\b"
+            r"|क्रिकेट|मौसम|फिल्म|फ़िल्म|कॉमेडी|बारिश|मैच|स्कोर|गाना|चुनाव|खबर|न्यूज़|तापमान"
+            r"|கிரிக்கெட்|வானிலை|சினிமா|மழை|மேட்ச்|ஸ்கோர்|படம்|பாடல்|தேர்தல்|செய்தி|வெப்பநிலை")
 SENSITIVE = r"\botp\b|\bcvv\b|\bcard number\b|\bcard no\b|\b(atm|upi) pin\b|\bpassword\b|ओटीपी|ஓடிபி"
 PREPAID = (r"\bonline\b|\bprepaid\b|\bupi\b|\bgpay\b|\bgoogle pay\b|\bpaytm\b|\bphone ?pe\b|\bpay now\b"
            r"|\bpayment link\b|\blink bhej|\bpay (by|with|via) card\b|ऑनलाइन|ऑनलाईन|ஆன்லைனில்|ஆன்லைனாக|ஆன்லைன்")
@@ -84,6 +97,14 @@ WANT_DELIVERY = (r"\b(i )?(still )?want (it|the order|delivery)\b|\bplease deliv
 ADDRESS_WORDS = (r"\baddress\b|\bflat\b|\bhouse\b|\bh\.? ?no\b|\broad\b|\bstreet\b|\blane\b|\bnagar\b|\bcolony\b"
                  r"|\bsociety\b|\bsector\b|\bapartment\b|\bfloor\b|\blandmark\b|\bnear\b|\bopposite\b|\bpin ?code\b"
                  r"|\bpincode\b|\bpata\b|पता|फ्लैट|मकान|रोड|गली|नगर|के पास|முகவரி|தெரு|அருகில்|வீடு")
+
+DELIVERY_WORDS = (r"\border|\bparcel|\bpackage|\bdeliver|\bcourier|\bshipment|\bproduct|\bitem|\bbox\b|\bcod\b"
+                  r"|\bcash|\bpay|\bmoney|\bpaise|\bpaisa|\bamount|\bslot|\btime|\bday\b|\bdin\b|\bwaqt|\bsamay"
+                  r"|\bkab\b|\bwhen\b|\baaya|\baayega|\baana\b|\bbhej|\bsend|\bcall\b|\bhome\b|\bghar|\bbusy"
+                  r"|\bavailable|\bwork|\boffice|\bout of (town|station)|\bbahar|\breturn|\bwapas|\bcancel|\brefuse"
+                  r"|\bmine\b|\bmera\b|\bwant|\bneed|\bchahiye|\blena|\bkeep|\bwait|\blater|\bbaad|\bphone"
+                  r"|ऑर्डर|पार्सल|डिलीवरी|सामान|पैसे|भुगतान|घर|समय|दिन|कब|भेज|वापस|चाहिए|बाहर|ऑफिस|फोन"
+                  r"|ஆர்டர்|பார்சல்|டெலிவரி|பணம்|வீட்டில்|வீடு|நேரம்|நாள்|எப்போது|அனுப்ப|திருப்பி|வேண்டும்|வேண்டாம்|வெளியூர்")
 
 HINGLISH_TOKENS = {
     "kal", "parso", "aaj", "subah", "shaam", "sham", "dopahar", "haan", "han", "nahi", "nahin", "bhej", "bhejo",
@@ -111,6 +132,7 @@ class Interpretation:
     needs_clarification: bool
     meaningful: bool
     address_signal: bool = False
+    unrelated: bool = False  # "other" and nothing delivery-related: redirect if the model can't help
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -132,9 +154,10 @@ def _native_words(pattern: str) -> str:
                   r"[\u0900-\u097F\u0B80-\u0BFF]", wrap, pattern)
 
 
-(NO_PROMISE, ABUSE, OFFTOPIC, SENSITIVE, PREPAID, RTO_REQUEST, NOT_MINE, WANT_DELIVERY, ADDRESS_WORDS) = (
+(NO_PROMISE, ABUSE, OFFTOPIC, SENSITIVE, PREPAID, RTO_REQUEST, NOT_MINE, WANT_DELIVERY, ADDRESS_WORDS,
+ DELIVERY_WORDS, STOP) = (
     _native_words(p) for p in (NO_PROMISE, ABUSE, OFFTOPIC, SENSITIVE, PREPAID, RTO_REQUEST, NOT_MINE,
-                               WANT_DELIVERY, ADDRESS_WORDS))
+                               WANT_DELIVERY, ADDRESS_WORDS, DELIVERY_WORDS, STOP))
 NATIVE_DIGITS = str.maketrans("०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯", "01234567890123456789")
 PIN_CANDIDATE = re.compile(r"(?<![\d/])(\d{5,7})(?![\d/])")
 DAY_WORDS = [(_native_words(p), v) for p, v in DAY_WORDS]
@@ -225,8 +248,13 @@ def interpret(text: str, now: datetime) -> Interpretation:
         intent = "sensitive"
     elif re.search(PREPAID, raw):
         intent = "prepaid"
+    elif re.search(NOT_MINE, raw) and re.search(WANT_DELIVERY, raw) and not re.search(RTO_REQUEST, raw) \
+            and not negate:
+        intent = "want_delivery"  # "my brother ordered it, please deliver it" means keep it
     elif re.search(NOT_MINE, raw):
         intent = "not_mine"  # never treated as a refusal by itself
+    elif re.search(OFFTOPIC, raw) and slot is None and not pin_like:
+        intent = "offtopic"  # "what's the weather tomorrow?" is not a booking request
     elif pin_like or (address_signal and d is None and slot is None):
         intent = "address"  # a PIN-like number wins over words that merely look like dates
     elif d is not None or slot is not None:
@@ -239,9 +267,10 @@ def interpret(text: str, now: datetime) -> Interpretation:
         intent = "confirm"
     elif negate:
         intent = "deny"
-    elif re.search(OFFTOPIC, raw):
-        intent = "offtopic"
     else:
         intent = "other"
+    # Last resort, applied only after the model (if any) also fails: a real sentence with nothing about
+    # the delivery is redirected back to the delivery instead of getting "I didn't understand".
+    unrelated = intent == "other" and meaningful and not re.search(DELIVERY_WORDS, raw)
     return Interpretation(intent, lang, offset, d.isoformat() if d else None, slot, affirm, negate,
-                          intent == "other", meaningful, address_signal)
+                          intent == "other", meaningful, address_signal, unrelated)

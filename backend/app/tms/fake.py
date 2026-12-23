@@ -83,10 +83,12 @@ _EVENT_NAMES = {  # all confirmed against the sandbox
 
 class FakeTMS:
     def __init__(self, *, clock: Clock | None = None, serviceable_pincodes: set[str] | None = None,
-                 per_page_max: int = 50, enforce_rate_limit: bool = False) -> None:
+                 per_page_max: int = 50, enforce_rate_limit: bool = False, serviceable_all: bool = False) -> None:
         self.clock = clock or SystemClock()
         self.tenants: dict[str, FakeTenant] = {}
-        self.serviceable_pincodes = set(serviceable_pincodes or ())
+        # serviceable_all: every syntactically valid PIN is serviceable (the playbook's "stubbed serviceable
+        # result" for replay), so serviceability never depends on labels.
+        self.serviceable_pincodes = _AllPins() if serviceable_all else set(serviceable_pincodes or ())
         self.per_page_max = per_page_max
         self.enforce_rate_limit = enforce_rate_limit
         self.calls: list[RecordedCall] = []
@@ -338,6 +340,11 @@ def synthetic_ndr(i: int, *, awb: str | None = None, reason: str = "CUSTOMER_NOT
         "address": {"line1": f"{i} Synthetic Street", "city": "Testcity", "pincode": "999999"},
         "items": [{"sku": "SKU-SYN", "name": "Thing", "qty": 1}], "status": status,
     }
+
+
+class _AllPins(set):
+    def __contains__(self, pin: object) -> bool:
+        return isinstance(pin, str) and bool(re.fullmatch(r"[0-9]{6}", pin))
 
 
 def _error(status: int, code: str) -> httpx.Response:

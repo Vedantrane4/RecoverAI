@@ -31,6 +31,10 @@ class ModelIntent(BaseModel):
     needs_clarification: bool = True
 
 
+def _fallback(it: Interpretation) -> Interpretation:
+    return replace(it, intent="offtopic", needs_clarification=False) if it.unrelated else it
+
+
 def sanitise(text: str, protected_terms: list[str]) -> str | None:
     """Return text safe for an external model, or None if redaction cannot be trusted."""
     if re.search(r"\d", text) or "@" in text or re.search(ADDRESS_WORDS, text.lower()):
@@ -46,23 +50,25 @@ async def classify(text: str, now: datetime, model: IntentModel | None, *,
                    protected_terms: list[str] | None = None, timeout: float = 5.0) -> tuple[Interpretation, bool]:
     """Return (interpretation, model_consulted)."""
     it = interpret(text, now)
-    if it.intent != "other" or model is None:
+    if it.intent != "other":
         return it, False
+    if model is None:
+        return _fallback(it), False
     safe = sanitise(text, protected_terms or [])
     if safe is None:
-        return it, False
+        return _fallback(it), False
     try:
         raw: Any = await asyncio.wait_for(model.classify(safe, {}), timeout)
         suggestion = ModelIntent.model_validate(raw)
     except (asyncio.TimeoutError, ValidationError, Exception):  # noqa: BLE001 - any failure falls back to rules
-        return it, True
+        return _fallback(it), True
     if suggestion.intent == "unknown" or suggestion.needs_clarification:
-        return it, True
+        return _fallback(it), True
     date = None
     if suggestion.day_offset is not None:
         date = (to_ist(now).date() + timedelta(days=suggestion.day_offset)).isoformat()
     intent = suggestion.intent
     if intent == "reattempt" and date is None and suggestion.slot is None:
-        return it, True  # an action without fields is not actionable
+        return _fallback(it), True  # an action without fields is not actionable
     return replace(it, intent=intent, date=date, day_offset=suggestion.day_offset, slot=suggestion.slot,
                    language=suggestion.language or it.language, needs_clarification=False), True

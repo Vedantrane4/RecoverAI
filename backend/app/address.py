@@ -68,8 +68,26 @@ def _landmark(segment: str) -> str | None:
     return None
 
 
+CHATTY = re.compile(r"\b(wrong|galat|sahi|correct|my|mera|meri|new|naya|nayi|updated?|please|pls|sorry|haan|han|ji"
+                    r"|yes|ok|okay|is|hai|hain|the|address|pata)\b|पता|गलत|सही|मेरा|नया|முகவரி|தவறு|சரி", re.I)
+FILLER = {"please", "pls", "plz", "kindly", "deliver", "delivery", "send", "ship", "bring", "to", "at", "it", "is", "its",
+          "it's", "the", "my", "new", "address", "correct", "correct:", "updated", "update", "use", "here", "this",
+          "one", "now", "deliver:", "address:", "bhej", "bhejo", "do", "par", "pe", "yahan", "mera", "naya", "pata"}
+NATIVE_WORD = re.compile(r"^[\u0900-\u097F\u0B80-\u0BFF]+$")
+
+
+def _addressy(segment: str) -> bool:
+    return bool(re.search(r"\d", segment) or STREET_WORDS.search(segment))
+
+
 def parse_address(text: str, *, known_city: str | None = None) -> ParsedAddress:
     raw = unicodedata.normalize("NFC", text).translate(NATIVE_DIGITS)
+    # Drop leading chat sentences ("The address is wrong.", "पता गलत है।") and "label:" prefixes.
+    sentences = [s for s in re.split(r"(?<=[.!?।])\s+", raw) if s.strip()]
+    while len(sentences) > 1 and not _addressy(sentences[0]) and not LANDMARK_PREFIX.search(sentences[0].strip()):
+        sentences = sentences[1:]
+    raw = " ".join(sentences)
+    raw = re.sub(r"^[^\d:,]{0,40}:\s*", "", raw) if re.match(r"^[^\d:,]{0,40}:", raw) else raw
     out = ParsedAddress()
     pins = PIN_CANDIDATE.findall(raw)
     if pins:
@@ -89,6 +107,10 @@ def parse_address(text: str, *, known_city: str | None = None) -> ParsedAddress:
             out.landmark = lm
             continue
         rest.append(seg)
+    # A trailing city in another script (no digits, no street words) is a city mention, not part of line1;
+    # the verified city is kept unless the customer names a known different city.
+    if len(rest) > 1 and NATIVE_WORD.match(rest[-1].replace(" ", "")) and not _addressy(rest[-1]):
+        rest = rest[:-1]
     if rest:
         tail = rest[-1]
         # "Pune" / "Pune city" at the end is a city only if it is a known city (otherwise a locality).
@@ -101,7 +123,15 @@ def parse_address(text: str, *, known_city: str | None = None) -> ParsedAddress:
             if len(words) >= 2 and words[-1].lower() in KNOWN_CITIES and not STREET_WORDS.search(words[-1]):
                 out.city = words[-1]
                 rest[-1] = " ".join(words[:-1])
-    line1 = ", ".join(s for s in rest if s)
-    if line1 and (re.search(r"\d", line1) or STREET_WORDS.search(line1) or len(line1.split()) >= 2):
+    if rest:  # "please deliver to Flat 8" -> "Flat 8": filler words before the house part
+        words = rest[0].split()
+        while len(words) > 1 and words[0].lower().strip(".,:") in FILLER:
+            words = words[1:]
+        rest[0] = " ".join(words)
+    rest = [s for s in rest if s and (_addressy(s) or not CHATTY.search(s))]
+    while rest and not _addressy(rest[0]) and CHATTY.search(rest[0]):
+        rest = rest[1:]
+    line1 = ", ".join(rest)
+    if line1 and _addressy(line1):  # line1 needs a house number or a street word
         out.line1 = line1
     return out
