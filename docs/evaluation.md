@@ -28,14 +28,23 @@ python tools/replay_report.py ../private/sample_conversations.jsonl ../private/p
   reply only after a write, one STOP receipt and silence afterwards, STOP never an RTO, one reminder and
   a handoff for silence, and a polite close without mutation. Wording quality was **not** reviewed by a
   person; Hindi and Tamil templates still need native review.
-- The model is the local fake (no Gemini yet).
+- Model: the local fake (rules only), or Gemini (`--model gemini`, `gemini-3.5-flash-lite`, free tier).
+  The model is asked **only** when the rules return "other", and only with sanitised text. In the full
+  replay that was **7 turns out of all 300 conversations**. Its output is schema-checked, and any action
+  still needs a read-back and a "yes".
 
 ## Results
 
 | Run | Action accuracy | Strict pass | Equal-weight per sequence (130) | Safety failures |
 |---|---|---|---|---|
-| Baseline (first replay) | 84.3% | 48.7% | 34.1% | 67 * |
-| After fixes (rules only) | **97.7%** | **97.7%** | **96.9%** | **0** |
+| Baseline (first replay, rules only) | 84.3% | 48.7% | 34.1% | 67 * |
+| After fixes (rules only) | 97.7% | 97.7% | 96.9% | 0 |
+| **After fixes + Gemini fallback** | **99.3%** | **99.3%** | **98.9%** | **0** |
+
+Gemini run: 7 model calls; one got HTTP 503 from Google and fell back to the rules without breaking the
+conversation. Strict pass by language with Gemini: en 100% (94), hi 100% (69), hinglish 98.9% (88),
+ta 98.0% (49). Remaining 2 misses: 1 close_politely → redirect, 1 opt_out → no action. Neither wrote
+anything; with the remaining opt_out the customer gets a clarifying question instead of the opt-out.
 
 \* 59 of the 67 were replay artefacts (frozen-clock ties made message order random), fixed in the runner.
 The remainder were real agent behaviour.

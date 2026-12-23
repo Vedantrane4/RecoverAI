@@ -124,9 +124,13 @@ def build_services(
         tms_transport = (FakeTMS(clock=clock).transport if settings.tms_provider == "fake"
                          else httpx.AsyncHTTPTransport(retries=0))  # http and fake_http use real HTTP
     if model is None:
-        if settings.model_provider != "fake":
-            raise RuntimeError(f"model provider {settings.model_provider!r} is not implemented yet")
-        model = FakeModel()
+        if settings.model_provider == "gemini":
+            from app.llm.gemini import GeminiModel
+
+            model = GeminiModel(settings.model_api_key.get_secret_value(), model=settings.model_name,
+                                per_minute=settings.model_per_minute, per_day=settings.model_per_day)
+        else:
+            model = FakeModel()
     engine = engine or make_engine(settings.database_url)
     return Services(
         settings=settings, clock=clock or SystemClock(), tms_transport=tms_transport, model=model,

@@ -66,7 +66,11 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         return
     now = svc._clock.now()
     names = [str((event.protected_customer or {}).get("name") or ""), event.awb]
-    it, model_used = await classify(text_in, now, svc.model, protected_terms=names)
+    pending_now = await svc._latest_proposal(conv.id)
+    hint = {"failure_reason": event.reason_code,  # no personal data: reason code and what we last asked
+            "pending_question": f"read-back of {pending_now.action}" if pending_now is not None
+            and pending_now.status == "PENDING" else None}
+    it, model_used = await classify(text_in, now, svc.model, protected_terms=names, context=hint)
     if model_used:
         await svc._timeline(conv, "bot", "model.consulted", {"intent": it.intent})
     await svc._update_language(conv, it)

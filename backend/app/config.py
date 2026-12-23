@@ -48,8 +48,11 @@ class Settings(BaseSettings):
     handoff_minutes: float = Field(default=60.0, gt=0, le=2880)
     web_session_hours: float = Field(default=24.0, gt=0, le=168)
 
-    model_provider: Literal["fake", "openai", "anthropic", "bedrock"] = "fake"
+    model_provider: Literal["fake", "gemini"] = "fake"
     model_api_key: SecretStr | None = None
+    model_name: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9.\-]{3,64}$")
+    model_per_minute: int = Field(default=12, ge=1, le=1000)
+    model_per_day: int = Field(default=450, ge=1, le=100000)
 
     session_secret: SecretStr | None = None
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
