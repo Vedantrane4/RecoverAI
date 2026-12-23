@@ -33,6 +33,7 @@ from app.tms.errors import TMSError
 
 logger = logging.getLogger("recoverai.safety")
 
+FOLLOWUPS = ("reminder", "handoff", "voice_call")
 ACTIVE_STATES = {"OPEN", "COLLECTING", "AWAITING_CONFIRMATION"}  # where a nudge is appropriate
 MAX_SYNC_ATTEMPTS = 6
 SYNC_BACKOFF = (10, 30, 60, 300, 900, 1800)
@@ -61,7 +62,10 @@ class SafetyService:
     def __init__(self, sessionmaker: async_sessionmaker, clock: Clock, client_for_tenant: Callable[[Tenant], TMSClient],
                  *, secret: str, worker_id: str, reminder_after: timedelta, handoff_after: timedelta,
                  data_source: str | None, turn_lock: Callable[[str], AsyncContextManager[None]],
-                 lease: timedelta = timedelta(seconds=60)) -> None:
+                 lease: timedelta = timedelta(seconds=60), dialer: Any = None,
+                 voice_after: timedelta | None = None) -> None:
+        self.dialer = dialer  # VoiceDialer when the voice bonus is enabled
+        self.voice_after = voice_after
         self._sm = sessionmaker
         self._clock = clock
         self._client_for_tenant = client_for_tenant
@@ -106,7 +110,7 @@ class SafetyService:
                 return False
             conv.opted_out, conv.state = True, "OPTED_OUT"
             self._timeline(session, conv, "system", "suppression.inherited", {})
-            await self._cancel(session, conv.id, ("reminder", "handoff"), "opted_out")
+            await self._cancel(session, conv.id, FOLLOWUPS, "opted_out")
         return True
 
     async def opt_out(self, conversation_id: str) -> str | None:
@@ -133,8 +137,8 @@ class SafetyService:
                 for other, other_event in others:
                     if self.token_for(other, other_event) == token:
                         other.opted_out, other.state = True, "OPTED_OUT"
-                        await self._cancel(session, other.id, ("reminder", "handoff"), "opted_out")
-            await self._cancel(session, conv.id, ("reminder", "handoff"), "opted_out")
+                        await self._cancel(session, other.id, FOLLOWUPS, "opted_out")
+            await self._cancel(session, conv.id, FOLLOWUPS, "opted_out")
             await session.execute(update(Proposal).where(Proposal.conversation_id == conv.id,
                                                          Proposal.status == "PENDING").values(status="SUPERSEDED"))
             job_id = str(uuid.uuid4())
@@ -150,7 +154,10 @@ class SafetyService:
         now = self._clock.now()
         async with self._sm() as session, session.begin():
             conv = await session.get(Conversation, conversation_id)
-            for job_type, delay in (("reminder", self.reminder_after), ("handoff", self.handoff_after)):
+            plan = [("reminder", self.reminder_after), ("handoff", self.handoff_after)]
+            if self.dialer is not None and self.voice_after is not None:
+                plan.append(("voice_call", self.voice_after))
+            for job_type, delay in plan:
                 await session.execute(_insert(session, Job).values(
                     id=str(uuid.uuid4()), tenant_id=conv.tenant_id, conversation_id=conv.id, job_type=job_type,
                     due_at=now + delay, status="PENDING", attempts=0, created_at=now,
@@ -158,7 +165,7 @@ class SafetyService:
 
     async def on_customer_reply(self, conversation_id: str) -> None:
         async with self._sm() as session, session.begin():
-            await self._cancel(session, conversation_id, ("reminder", "handoff"), "customer_replied")
+            await self._cancel(session, conversation_id, FOLLOWUPS, "customer_replied")
 
     async def _cancel(self, session: AsyncSession, conversation_id: str, types: tuple[str, ...], reason: str) -> None:
         await session.execute(update(Job).where(
@@ -181,7 +188,8 @@ class SafetyService:
             job = await self._claim(job_id)
             if job is None:
                 continue  # another worker has it
-            handler = {"reminder": self._reminder, "handoff": self._handoff, "tms_opt_out": self._sync_opt_out}
+            handler = {"reminder": self._reminder, "handoff": self._handoff, "tms_opt_out": self._sync_opt_out,
+                       "voice_call": self._voice_call}
             status, result = await handler[job.job_type](job)
             out.append((job.job_type, status, result))
         return out
@@ -238,6 +246,37 @@ class SafetyService:
                     return await self._finish(session, job, "DONE", "already_sent")
                 self._timeline(session, conv, "bot", "reminder.sent", {"job": job.id[:8]})
                 return await self._finish(session, job, "DONE", "sent")
+
+    async def _voice_call(self, job: Job) -> tuple[str, str]:
+        """One call to the configured test number while the customer is still silent."""
+        from app.voice import twiml
+
+        if self.dialer is None:
+            async with self._sm() as session, session.begin():
+                return await self._finish(session, job, "CANCELLED", "voice_disabled")
+        async with self._turn_lock(job.conversation_id):
+            async with self._sm() as session, session.begin():
+                conv = await session.get(Conversation, job.conversation_id)
+                skip = await self._silent_and_automated(session, conv)
+                if skip:
+                    return await self._finish(session, job, "CANCELLED", skip)
+                since = self._clock.now() - timedelta(days=1)
+                placed = (await session.execute(select(Job.id).where(
+                    Job.job_type == "voice_call", Job.status == "DONE", Job.finished_at > since))).all()
+                if len(placed) >= self.dialer.max_per_day:
+                    return await self._finish(session, job, "CANCELLED", "daily_call_budget")
+                event = await session.get(NdrEvent, conv.ndr_event_id)
+                xml = twiml(conv, event)
+            try:
+                call_sid = await self.dialer.place(xml)
+            except Exception as exc:  # noqa: BLE001 - never retried: one attempt per shipment
+                async with self._sm() as session, session.begin():
+                    self._timeline(session, conv, "bot", "voice.call_failed", {"reason": str(exc)[:40]})
+                    return await self._finish(session, job, "FAILED", str(exc)[:64])
+            async with self._sm() as session, session.begin():
+                self._timeline(session, conv, "bot", "voice.call_placed",
+                               {"call_ref": call_sid[-6:], "to": "configured test number"})
+                return await self._finish(session, job, "DONE", "called_test_number")
 
     async def _handoff(self, job: Job) -> tuple[str, str]:
         async with self._turn_lock(job.conversation_id):

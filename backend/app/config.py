@@ -63,6 +63,29 @@ class Settings(BaseSettings):
     cost_infra_inr_per_month: float | None = Field(default=None, ge=0)
     cost_labour_inr_per_handoff: float | None = Field(default=None, ge=0)
 
+    # Bonus voice call (off by default). Calls only VOICE_TEST_TO_NUMBER, never a customer.
+    voice_enabled: bool = False
+    twilio_account_sid: str | None = Field(default=None, pattern=r"^AC[0-9a-f]{32}$")
+    twilio_auth_token: SecretStr | None = None
+    twilio_from_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
+    voice_test_to_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
+    voice_after_minutes: float = Field(default=40.0, gt=0, le=1440)
+    voice_max_calls_per_day: int = Field(default=5, ge=1, le=100)
+
+    @field_validator("twilio_account_sid", "twilio_from_number", "voice_test_to_number", "twilio_auth_token",
+                     mode="before")
+    @classmethod
+    def _blank_voice_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _voice_requirements(self) -> "Settings":
+        if self.voice_enabled and not (self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number
+                                       and self.voice_test_to_number):
+            raise ValueError("VOICE_ENABLED needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER "
+                             "and VOICE_TEST_TO_NUMBER")
+        return self
+
     session_secret: SecretStr | None = None
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 

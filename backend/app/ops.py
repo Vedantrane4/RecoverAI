@@ -307,7 +307,7 @@ class OpsService:
                 raise OpsError(409, "already_owned", "Another person owns this conversation.", owner=owner)
             # Pause automation: pending nudges stop; dispatched operations keep reconciling in the ledger.
             await session.execute(update(Job).where(Job.conversation_id == conv.id, Job.status == "PENDING",
-                                                    Job.job_type.in_(("reminder", "handoff")))
+                                                    Job.job_type.in_(("reminder", "handoff", "voice_call")))
                                   .values(status="CANCELLED", result="human_takeover", finished_at=now))
             await session.execute(update(Proposal).where(Proposal.conversation_id == conv.id,
                                                          Proposal.status == "PENDING").values(status="SUPERSEDED"))

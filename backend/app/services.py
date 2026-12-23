@@ -74,9 +74,20 @@ class Services:
             self.sessionmaker, self.clock, self.tms_client, secret=secret or FAKE_MODE_DEV_SECRET,
             worker_id=self.worker_id, reminder_after=timedelta(minutes=self.settings.reminder_minutes),
             handoff_after=timedelta(minutes=self.settings.handoff_minutes), data_source=self.data_source,
-            turn_lock=self.chat._turn_lock)
+            turn_lock=self.chat._turn_lock, dialer=self._dialer(),
+            voice_after=timedelta(minutes=self.settings.voice_after_minutes))
         self.chat.safety = self.safety
         self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client, settings=self.settings)
+
+    def _dialer(self):
+        s = self.settings
+        if not s.voice_enabled:
+            return None
+        from app.voice import VoiceDialer
+
+        return VoiceDialer(account_sid=s.twilio_account_sid, auth_token=s.twilio_auth_token.get_secret_value(),
+                           from_number=s.twilio_from_number, test_to_number=s.voice_test_to_number,
+                           max_per_day=s.voice_max_calls_per_day)
 
     @property
     def data_source(self) -> str:

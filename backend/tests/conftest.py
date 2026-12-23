@@ -24,7 +24,7 @@ from app.tms.fake import FakeTMS
 for _name in list(os.environ):
     if _name.upper() in {
         "APP_MODE", "DATABASE_URL", "TMS_PROVIDER", "TMS_BASE_URL", "MODEL_PROVIDER",
-        "MODEL_API_KEY", "SESSION_SECRET", "ALLOWED_ORIGINS", "ENABLE_EVAL_ENDPOINTS",
+        "MODEL_API_KEY", "SESSION_SECRET", "ALLOWED_ORIGINS", "ENABLE_EVAL_ENDPOINTS", "VOICE_ENABLED",
     } or _name.upper().startswith("TMS_KEY_"):
         os.environ.pop(_name)
 
