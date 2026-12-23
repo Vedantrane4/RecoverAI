@@ -66,6 +66,20 @@ describe("Chat", () => {
     expect(screen.queryByRole("group", { name: "Day" })).toBeNull();
   });
 
+  it("delivery rider follows the server state and only arrives when VERIFIED", async () => {
+    render(<Chat token={TOKEN} api={{ get: async () => base, send: vi.fn() }} />);
+    expect((await screen.findByTestId("rider")).dataset.mode).toBe("riding");
+    expect(screen.queryByText("Confirmed with the courier")).toBeNull();
+    cleanup();
+    render(<Chat token={TOKEN} api={{ get: async () => ({ ...base, state: "VERIFIED" }), send: vi.fn() }} />);
+    expect((await screen.findByTestId("rider")).dataset.mode).toBe("arrived");
+    expect(screen.getByText("Confirmed with the courier")).toBeTruthy();
+    cleanup();
+    render(<Chat token={TOKEN} api={{ get: async () => ({ ...base, opted_out: true }), send: vi.fn() }} />);
+    await screen.findByLabelText("Message");
+    expect(screen.queryByTestId("rider")).toBeNull();
+  });
+
   it("explains an expired link", async () => {
     render(
       <Chat token={TOKEN} api={{ get: async () => Promise.reject(new Error("expired")), send: vi.fn() }} />,

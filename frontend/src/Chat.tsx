@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getChat, sendChat, type ChatView } from "./chatApi";
+import { DeliveryRoad, riderMode } from "./Rider";
 
 type Api = { get: typeof getChat; send: typeof sendChat };
 
@@ -57,7 +58,7 @@ export default function Chat({ token, api = { get: getChat, send: sendChat } }: 
   return (
     <div className="min-h-dvh bg-linear-to-br from-ink-900 via-brand-950 to-ink-800 sm:py-6">
       <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-slate-50 shadow-2xl sm:h-[calc(100dvh-3rem)] sm:rounded-3xl">
-        <header className="relative overflow-hidden bg-linear-to-r from-brand-700 via-brand-600 to-brand-500 px-4 pb-4 pt-4 text-white">
+        <header className="relative overflow-hidden bg-linear-to-r from-brand-700 via-brand-600 to-brand-500 px-4 pb-3 pt-4 text-white">
           <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-accent-500/30 blur-2xl" aria-hidden />
           <div className="relative flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-lg font-bold ring-1 ring-white/30 backdrop-blur" aria-hidden>
@@ -76,6 +77,7 @@ export default function Chat({ token, api = { get: getChat, send: sendChat } }: 
             </span>
           </div>
         </header>
+        <DeliveryRoad mode={riderMode(view.state, view.opted_out)} />
 
         <main
           className="flex-1 space-y-2.5 overflow-y-auto bg-[radial-gradient(circle_at_1px_1px,rgb(99_96_243/0.08)_1px,transparent_0)] bg-size-[18px_18px] px-3 py-4"

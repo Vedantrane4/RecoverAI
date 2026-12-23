@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Conversation, type Me, type Overview, type Policy, type QueueItem } from "./opsApi";
+import { RiderLoop } from "./Rider";
 
 type Route = { view: "overview" | "queue" | "policy"; filters: Record<string, string>; c?: string };
 
@@ -104,6 +105,7 @@ export function Login({ onDone }: { onDone: (m: Me) => void }) {
               <li key={t} className="rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 backdrop-blur">{t}</li>
             ))}
           </ul>
+          <RiderLoop />
         </div>
       </section>
       <main className="flex items-center justify-center bg-slate-50 p-6">
