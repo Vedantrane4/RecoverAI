@@ -390,3 +390,47 @@ async def test_cost_per_recovery_uses_recorded_tokens_and_stated_unit_costs(h: H
     assert (c["model_inr"], c["channel_inr"], c["infra_inr"], c["labour_inr"]) == (44.0, 1.0, 100.0, 20.0)
     assert c["total_known_inr"] == 165.0 and c["recovery_actions"] == 1 and c["per_recovery_action_inr"] == 165.0
     assert "All cost inputs provided" in c["note"]
+
+
+async def test_brand_tone_changes_voice_but_never_outcomes_or_safety(h: Harness) -> None:
+    from datetime import timedelta
+
+    from app.models import BrandPolicy
+
+    tid_ndr = seed(h.tms, KEY_1, 50, language="hi")
+    friendly = (await h.start(tid_ndr["awb"])).json()["messages"][0]["text"]
+    tid = await tenant_id(h, KEY_1)
+    await add_operator(h, "boss", ["*"], role="admin")
+    boss = await browser(h, "boss")
+    url = f"/api/ops/policies/{tid}/SyntheticBrand"
+    assert (await boss.put(url, json={"allowed_actions": ["reattempt"], "enabled_languages": ["hi"], "tone": "loud"},
+                           headers=H)).status_code == 422
+    r = await boss.put(url, json={"allowed_actions": ["reattempt", "address", "prepaid", "rto"],
+                                  "enabled_languages": ["en", "hinglish", "hi", "ta"], "tone": "formal"}, headers=H)
+    assert r.status_code == 200
+    [policy] = (await boss.get("/api/ops/policies")).json()["policies"]
+    assert policy["tone"] == "formal"
+    ndr = seed(h.tms, KEY_1, 51, language="hi")
+    cid = (await h.start(ndr["awb"])).json()["conversation_id"]
+    formal = (await outbound_texts(h, cid))[0]
+    assert friendly.startswith("नमस्ते, SyntheticBrand से।") and formal.startswith("नमस्कार, SyntheticBrand की ओर से।")
+    h.clock.advance(timedelta(minutes=21))
+    await h.svc.safety.run_due()
+    assert (await outbound_texts(h, cid))[1].startswith("SyntheticBrand की ओर से ऑर्डर …0051 के संबंध में एक विनम्र स्मरण।")
+    # Outcome and safety wording is the same for every brand.
+    other = seed(h.tms, KEY_1, 52, language="en")
+    cid2 = (await h.start(other["awb"])).json()["conversation_id"]
+    assert await h.say(cid2, "tomorrow morning") == ["Shall I book 22 December, Tuesday, morning slot?"]
+    assert await h.say(cid2, "yes") == ["Done. Your delivery is booked for 22 December, Tuesday, morning slot."]
+    assert await h.say(cid2, "STOP") == ["Okay, we will not message you again about this order."]
+    async with h.svc.sessionmaker() as s:
+        assert (await s.execute(select(BrandPolicy.tone))).scalar_one() == "formal"
+    await boss.aclose()
+
+
+async def outbound_texts(h: Harness, cid: str) -> list[str]:
+    conv = await conv_of(h, cid)
+    async with h.svc.sessionmaker() as s:
+        rows = (await s.execute(select(Message).where(Message.conversation_id == conv, Message.direction == "out")
+                                .order_by(Message.created_at))).scalars().all()
+    return [m.protected_text for m in rows]

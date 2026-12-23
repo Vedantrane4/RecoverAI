@@ -39,13 +39,15 @@ class TurnContext:
         self.lang = conv.language or "en"
         self.group = GROUP.get(event.reason_code, "schedule")
 
+    tone: str = "friendly"
+
     def say(self, kind: str, **params: Any) -> None:
         params.setdefault("brand", self.event.brand or "your store")
-        self.turn.replies.append((kind, render(kind, self.lang, **params)[1]))
+        self.turn.replies.append((kind, render(kind, self.lang, tone=self.tone, **params)[1]))
 
     def say_joined(self, *kinds: str, **params: Any) -> None:
         params.setdefault("brand", self.event.brand or "your store")
-        text = " ".join(render(k, self.lang, **params)[1] for k in kinds)
+        text = " ".join(render(k, self.lang, tone=self.tone, **params)[1] for k in kinds)
         self.turn.replies.append((kinds[0], text))
 
     @property
@@ -80,6 +82,10 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
             svc.model.last_usage = None
     await svc._update_language(conv, it)
     ctx = TurnContext(svc, conv, event, turn)
+    async with svc._sm() as session:
+        from app.policies import brand_tone
+
+        ctx.tone = await brand_tone(session, conv.tenant_id, event.brand)
     latest = await svc._latest_proposal(conv.id)
 
     if it.intent == "stop":

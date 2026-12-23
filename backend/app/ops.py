@@ -384,6 +384,7 @@ class OpsService:
                         "version": p.version if p else 0,
                         "allowed_actions": sorted(p.allowed_actions) if p else POLICY_ACTIONS,
                         "enabled_languages": p.enabled_languages if p else LANGS,
+                        "tone": p.tone if p else "friendly", "tones": ["friendly", "formal"],
                         "support_contact": p.support_contact if p else None,
                         "locked": ["STOP / opt-out", "explicit consent", "date window and Sundays", "PIN serviceability",
                                    "no refunds, discounts or free delivery"]})
@@ -400,6 +401,9 @@ class OpsService:
             raise OpsError(422, "bad_actions", f"Allowed actions must be a subset of {POLICY_ACTIONS}.")
         if not isinstance(langs, list) or not langs or any(lang not in LANGS for lang in langs):
             raise OpsError(422, "bad_languages", f"Enabled languages must be a non-empty subset of {LANGS}.")
+        tone = body.get("tone", "friendly")
+        if tone not in ("friendly", "formal"):
+            raise OpsError(422, "bad_tone", "Tone must be friendly or formal.")
         contact = body.get("support_contact")
         if contact is not None and (not isinstance(contact, str) or len(contact) > 120):
             raise OpsError(422, "bad_contact", "Support contact must be text up to 120 characters.")
@@ -413,11 +417,13 @@ class OpsService:
                 session.add(p)
             p.version = (p.version or 0) + 1
             p.allowed_actions, p.enabled_languages, p.support_contact = sorted(set(actions)), list(dict.fromkeys(langs)), contact
+            p.tone = tone
             p.updated_at = now
             session.add(TimelineEvent(tenant_id=tenant_id, conversation_id=None, actor=op.actor,
                                       event_type="policy.updated", data={"brand": brand, "version": p.version,
                                                                          "allowed_actions": p.allowed_actions,
-                                                                         "enabled_languages": p.enabled_languages},
+                                                                         "enabled_languages": p.enabled_languages,
+                                                                         "tone": p.tone},
                                       created_at=now))
             version = p.version
         return {"brand": brand, "version": version}

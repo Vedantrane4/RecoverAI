@@ -263,6 +263,49 @@ for _lang, _extra in P4_TEMPLATES.items():
     TEMPLATES[_lang].update(_extra)
 
 
+TONES = ("friendly", "formal")
+# Formal variants of the brand-voice messages only. Outcome, consent and safety messages are identical for
+# every brand. First drafts: Hindi and Tamil need native review like the rest.
+FORMAL: dict[str, dict[str, str]] = {
+    "en": {
+        "opening.schedule": "Dear customer, this is {brand}. We were unable to deliver your order {awb}. Please let us know a convenient day and time: morning, afternoon or evening.",
+        "opening.address": "Dear customer, this is {brand}. Your order {awb} could not be delivered because of an address issue. Kindly share your house or flat number, street, a nearby landmark and the 6-digit PIN.",
+        "opening.refused": "Dear customer, this is {brand}. The courier recorded that order {awb} was declined. Could you please confirm whether you recognise this order and would still like it delivered?",
+        "opening.cod": "Dear customer, this is {brand}. We could not deliver your cash-on-delivery order {awb}. Would you prefer to pay online, or should we attempt delivery again later?",
+        "reminder.prefix": "A gentle reminder from {brand} regarding order {awb}.",
+        "close.polite": "We apologise for the inconvenience and will end this conversation here. For further assistance with this delivery, please reply here or contact {brand} support.",
+        "close.refusal": "Thank you for letting us know. We will not attempt delivery again for now. Should you change your mind, please reply here or contact {brand} support.",
+    },
+    "hinglish": {
+        "opening.schedule": "Namaskar, {brand} ki taraf se. Aapka order {awb} deliver nahi ho saka. Kripya suvidhajanak din aur samay batayein: subah, dopahar ya shaam.",
+        "opening.address": "Namaskar, {brand} ki taraf se. Pate ki samasya ke kaaran aapka order {awb} deliver nahi ho saka. Kripya ghar/flat number, street, paas ka landmark aur 6-digit PIN bhejein.",
+        "opening.refused": "Namaskar, {brand} ki taraf se. Courier ke anusaar order {awb} lene se mana kiya gaya tha. Kripya batayein, kya yeh order aapka hai aur kya aap ise abhi bhi lena chahenge?",
+        "opening.cod": "Namaskar, {brand} ki taraf se. Aapka cash-on-delivery order {awb} deliver nahi ho saka. Kya aap online bhugtan karna pasand karenge, ya hum baad mein dobara prayas karein?",
+        "reminder.prefix": "{brand} ki taraf se order {awb} ke sambandh mein ek vinamra smaran.",
+        "close.polite": "Asuvidha ke liye kshama chahte hain. Hum yeh baatcheet yahin samaapt karte hain. Is delivery mein sahayata ke liye yahan reply karein ya {brand} support se sampark karein.",
+        "close.refusal": "Batane ke liye dhanyavaad. Abhi hum dobara delivery ka prayas nahi karenge. Vichar badle toh yahan reply karein ya {brand} support se sampark karein.",
+    },
+    "hi": {
+        "opening.schedule": "नमस्कार, {brand} की ओर से। आपका ऑर्डर {awb} डिलीवर नहीं हो सका। कृपया सुविधाजनक दिन और समय बताएं: सुबह, दोपहर या शाम।",
+        "opening.address": "नमस्कार, {brand} की ओर से। पते की समस्या के कारण आपका ऑर्डर {awb} डिलीवर नहीं हो सका। कृपया मकान/फ़्लैट नंबर, गली, पास का लैंडमार्क और 6 अंकों का पिन भेजें।",
+        "opening.refused": "नमस्कार, {brand} की ओर से। कूरियर के अनुसार ऑर्डर {awb} लेने से मना किया गया था। कृपया बताएं, क्या यह ऑर्डर आपका है और क्या आप इसे अब भी लेना चाहेंगे?",
+        "opening.cod": "नमस्कार, {brand} की ओर से। आपका कैश-ऑन-डिलीवरी ऑर्डर {awb} डिलीवर नहीं हो सका। क्या आप ऑनलाइन भुगतान करना पसंद करेंगे, या हम बाद में पुनः प्रयास करें?",
+        "reminder.prefix": "{brand} की ओर से ऑर्डर {awb} के संबंध में एक विनम्र स्मरण।",
+        "close.polite": "असुविधा के लिए क्षमा चाहते हैं। हम यह बातचीत यहीं समाप्त करते हैं। इस डिलीवरी में सहायता के लिए यहाँ उत्तर दें या {brand} सपोर्ट से संपर्क करें।",
+        "close.refusal": "सूचित करने के लिए धन्यवाद। अभी हम पुनः डिलीवरी का प्रयास नहीं करेंगे। विचार बदलें तो यहाँ उत्तर दें या {brand} सपोर्ट से संपर्क करें।",
+    },
+    "ta": {
+        "opening.schedule": "வணக்கம், {brand} சார்பாக தொடர்பு கொள்கிறோம். உங்கள் ஆர்டர் {awb} டெலிவரி செய்ய இயலவில்லை. தயவுசெய்து வசதியான நாள் மற்றும் நேரத்தை தெரிவிக்கவும்: காலை, மதியம் அல்லது மாலை.",
+        "opening.address": "வணக்கம், {brand} சார்பாக தொடர்பு கொள்கிறோம். முகவரி சிக்கலால் உங்கள் ஆர்டர் {awb} டெலிவரி செய்ய இயலவில்லை. தயவுசெய்து வீடு/பிளாட் எண், தெரு, அருகிலுள்ள அடையாளம் மற்றும் 6 இலக்க பின்கோடு அனுப்பவும்.",
+        "opening.refused": "வணக்கம், {brand} சார்பாக தொடர்பு கொள்கிறோம். ஆர்டர் {awb} மறுக்கப்பட்டதாக கூரியர் பதிவு செய்துள்ளார். இந்த ஆர்டர் உங்களுடையதா, இன்னும் பெற விரும்புகிறீர்களா என்று தயவுசெய்து உறுதிப்படுத்தவும்.",
+        "opening.cod": "வணக்கம், {brand} சார்பாக தொடர்பு கொள்கிறோம். உங்கள் கேஷ்-ஆன்-டெலிவரி ஆர்டர் {awb} டெலிவரி செய்ய இயலவில்லை. ஆன்லைனில் செலுத்த விரும்புகிறீர்களா, அல்லது பிறகு மீண்டும் முயற்சிக்கலாமா?",
+        "reminder.prefix": "ஆர்டர் {awb} தொடர்பாக {brand} சார்பாக ஒரு அன்பான நினைவூட்டல்.",
+        "close.polite": "ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். இந்த உரையாடலை இங்கே முடிக்கிறோம். இந்த டெலிவரி தொடர்பான உதவிக்கு இங்கே பதில் அனுப்பவும் அல்லது {brand} உதவி மையத்தை தொடர்பு கொள்ளவும்.",
+        "close.refusal": "தெரிவித்ததற்கு நன்றி. இப்போதைக்கு மீண்டும் டெலிவரி முயற்சி செய்ய மாட்டோம். மனம் மாறினால் இங்கே பதில் அனுப்பவும் அல்லது {brand} உதவி மையத்தை தொடர்பு கொள்ளவும்.",
+    },
+}
+
+
 def _script(lang: str) -> str:
     return lang if lang in ("hi", "ta") else "en"
 
@@ -283,13 +326,14 @@ def slot_name(slot: str, lang: str) -> str:
 
 
 def render(kind: str, language: str | None, *, booking_date: date | None = None, slot: str | None = None,
-           **params: Any) -> tuple[str, str]:
-    """Return (language_used, text)."""
+           tone: str | None = None, **params: Any) -> tuple[str, str]:
+    """Return (language_used, text). ``tone`` changes brand-voice messages only (see FORMAL)."""
     lang = language if language in TEMPLATES and kind in TEMPLATES[language] else "en"
+    template = (FORMAL.get(lang, {}).get(kind) if tone == "formal" else None) or TEMPLATES[lang][kind]
     values: dict[str, Any] = dict(params)
     if booking_date is not None:
         values.update(date=format_date(booking_date, lang), day=booking_date.day,
                       month=MONTHS[_script(lang)][booking_date.month - 1])
     if slot is not None:
         values["slot"] = slot_name(slot, lang)
-    return lang, TEMPLATES[lang][kind].format(**values)
+    return lang, template.format(**values)

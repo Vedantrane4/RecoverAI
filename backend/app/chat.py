@@ -198,10 +198,13 @@ class ChatService:
             event = await session.get(NdrEvent, conv.ndr_event_id)
             group = OPENING_GROUP.get(event.reason_code, "schedule")
             params = {"brand": event.brand or "your store", "awb": mask_awb(event.awb)}
+            from app.policies import brand_tone
+
+            tone = await brand_tone(session, conv.tenant_id, event.brand)
             if conv.language:
-                lang, opening = render(f"opening.{group}", conv.language, **params)
+                lang, opening = render(f"opening.{group}", conv.language, tone=tone, **params)
             else:
-                lang, opening = render(f"opening.{group}", "en", **params)
+                lang, opening = render(f"opening.{group}", "en", tone=tone, **params)
                 opening = f"{opening} You can also reply in {LANGUAGE_BUTTONS.replace('English · ', '')}."
                 lang = None
             session.add(Message(tenant_id=conv.tenant_id, conversation_id=conv.id, direction="out", sender="bot",

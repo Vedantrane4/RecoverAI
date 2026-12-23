@@ -226,7 +226,9 @@ class SafetyService:
                 if skip:
                     return await self._finish(session, job, "CANCELLED", skip)
                 event = await session.get(NdrEvent, conv.ndr_event_id)
-                text = reminder_text(conv, event)
+                from app.policies import brand_tone
+
+                text = reminder_text(conv, event, await brand_tone(session, conv.tenant_id, event.brand))
                 try:
                     async with session.begin_nested():
                         session.add(Message(tenant_id=conv.tenant_id, conversation_id=conv.id, direction="out",
@@ -318,12 +320,12 @@ class SafetyService:
                                   event_type=event_type, data=data, created_at=self._clock.now()))
 
 
-def reminder_text(conv: Conversation, event: NdrEvent) -> str:
+def reminder_text(conv: Conversation, event: NdrEvent, tone: str = "friendly") -> str:
     from app.chat import mask_awb
     from app.chat_flows import GROUP, QUESTION
 
     lang = conv.language or "en"
     params = {"brand": event.brand or "your store", "awb": mask_awb(event.awb)}
-    prefix = render("reminder.prefix", lang, **params)[1]
-    question = render(QUESTION[GROUP.get(event.reason_code, "schedule")], lang, **params)[1]
+    prefix = render("reminder.prefix", lang, tone=tone, **params)[1]
+    question = render(QUESTION[GROUP.get(event.reason_code, "schedule")], lang, tone=tone, **params)[1]
     return f"{prefix} {question}"

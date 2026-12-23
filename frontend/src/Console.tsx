@@ -428,6 +428,7 @@ export function PolicyView({ me, tick }: { me: Me; tick: number }) {
 function PolicyRow({ p, canEdit }: { p: Policy; canEdit: boolean }) {
   const [actions, setActions] = useState(p.allowed_actions);
   const [langs, setLangs] = useState(p.enabled_languages);
+  const [tone, setTone] = useState(p.tone ?? "friendly");
   const [msg, setMsg] = useState<string | null>(null);
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   return (
@@ -444,11 +445,17 @@ function PolicyRow({ p, canEdit }: { p: Policy; canEdit: boolean }) {
             <label key={l} className="mr-3"><input type="checkbox" disabled={!canEdit} checked={langs.includes(l)} onChange={() => setLangs(toggle(langs, l))} /> {l}</label>
           ))}
         </fieldset>
+        <label className="text-xs text-slate-500">Tone
+          <select aria-label={`Tone for ${p.brand}`} className="ml-2 rounded border px-2 py-1 text-sm" disabled={!canEdit}
+            value={tone} onChange={(e) => setTone(e.target.value)}>
+            {(p.tones ?? ["friendly", "formal"]).map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
       </div>
-      <p className="mt-1 text-xs text-slate-500">Always on: {p.locked.join(" · ")}</p>
+      <p className="mt-1 text-xs text-slate-500">Tone changes greetings, reminders and polite closes only. Always on: {p.locked.join(" · ")}</p>
       {canEdit && (
         <button className="mt-2 rounded bg-emerald-700 px-3 py-1 text-xs text-white" onClick={() =>
-          api.savePolicy(p, actions, langs, p.support_contact).then((r) => setMsg(`Saved v${r.version}`)).catch((e: ApiError) => setMsg(e.message))}>
+          api.savePolicy(p, actions, langs, p.support_contact, tone).then((r) => setMsg(`Saved v${r.version}`)).catch((e: ApiError) => setMsg(e.message))}>
           Save
         </button>
       )}

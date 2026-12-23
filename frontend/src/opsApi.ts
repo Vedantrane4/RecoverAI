@@ -52,7 +52,7 @@ export type Conversation = {
   proposals: { version: number; action: string; status: string; fields: Record<string, unknown>; confirmed_at: string | null }[];
   changes: Change[];
 };
-export type Policy = { tenant_id: string; tenant: string; brand: string; version: number; allowed_actions: string[]; enabled_languages: string[]; support_contact: string | null; locked: string[] };
+export type Policy = { tenant_id: string; tenant: string; brand: string; version: number; allowed_actions: string[]; enabled_languages: string[]; tone: string; tones: string[]; support_contact: string | null; locked: string[] };
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
@@ -66,8 +66,8 @@ export const api = {
   release: (id: string) => call<{ owner: string; state: string }>("POST", `/conversations/${encodeURIComponent(id)}/release`),
   reply: (id: string, text: string) => call("POST", `/conversations/${encodeURIComponent(id)}/messages`, { text }),
   policies: () => call<{ policies: Policy[] }>("GET", "/policies"),
-  savePolicy: (p: Policy, actions: string[], languages: string[], contact: string | null) =>
+  savePolicy: (p: Policy, actions: string[], languages: string[], contact: string | null, tone: string) =>
     call<{ version: number }>("PUT", `/policies/${encodeURIComponent(p.tenant_id)}/${encodeURIComponent(p.brand)}`, {
-      allowed_actions: actions, enabled_languages: languages, support_contact: contact,
+      allowed_actions: actions, enabled_languages: languages, support_contact: contact, tone,
     }),
 };
