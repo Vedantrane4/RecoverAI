@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     model_per_minute: int = Field(default=12, ge=1, le=1000)
     model_per_day: int = Field(default=450, ge=1, le=100000)
 
+    # Unit-cost inputs for the cost-per-rescue metric. Model prices are the Gemini 3.5 Flash-Lite paid list
+    # price; everything else is an assumption or unknown until operations and finance confirm it.
+    cost_model_usd_per_1m_input: float = Field(default=0.30, ge=0)
+    cost_model_usd_per_1m_output: float = Field(default=2.50, ge=0)
+    cost_usd_inr: float = Field(default=85.0, gt=0)
+    cost_channel_inr_per_conversation: float = Field(default=0.0, ge=0)
+    cost_infra_inr_per_month: float | None = Field(default=None, ge=0)
+    cost_labour_inr_per_handoff: float | None = Field(default=None, ge=0)
+
     session_secret: SecretStr | None = None
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 

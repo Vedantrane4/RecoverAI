@@ -126,6 +126,12 @@ async def replay(cases: list[dict[str, Any]], *, model: Any = None) -> tuple[lis
     finally:
         await http.aclose()
         await svc.engine.dispose()
+    from app.ops import OperatorView
+
+    cost = await svc.ops.cost(OperatorView("replay", "replay", "Replay", "admin", ["*"]),
+                              await svc.ops.cases(OperatorView("replay", "replay", "Replay", "admin", ["*"])))
+    print(f"cost: {json.dumps({k: cost[k] for k in ('model_calls', 'input_tokens', 'output_tokens', 'model_inr', 'recovery_actions', 'per_recovery_action_inr')})}",
+          file=sys.stderr)
     m = svc.chat.model
     print(f"model consulted for {len(getattr(m, 'prompts', [])) or getattr(m, 'calls', 0)} turns", file=sys.stderr)
     return predictions, diagnostics

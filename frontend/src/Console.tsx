@@ -144,7 +144,8 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
 }
 
 const CARD_ORDER = ["contacted", "replied", "resolved", "recovery", "verified_rescues", "median_resolution_minutes",
-  "nearing", "breached", "unknown", "rto", "outreach_within_30", "unresolved_age_minutes", "cost_per_recovery"];
+  "nearing", "breached", "unknown", "rto", "outreach_within_30", "unresolved_age_minutes", "cost_per_recovery",
+  "cost_per_rescue"];
 
 export function OverviewView({ tick, go }: { tick: number; go: (r: Route) => void }) {
   const [data, setData] = useState<Overview | null>(null);
@@ -162,8 +163,9 @@ export function OverviewView({ tick, go }: { tick: number; go: (r: Route) => voi
         {CARD_ORDER.map((key) => {
           const card = data.cards[key];
           const kpi = card.kpi ?? (["median_resolution_minutes", "unresolved_age_minutes", "cost_per_recovery",
-            "verified_rescues", "outreach_within_30"].includes(key) ? undefined : key);
-          const value = card.value === null ? "N/A" : key.endsWith("minutes") ? `${card.value} min` : String(card.value);
+            "verified_rescues", "outreach_within_30", "cost_per_rescue"].includes(key) ? undefined : key);
+          const value = card.value === null || card.value === undefined ? "N/A" : key.endsWith("minutes") ? `${card.value} min`
+            : key.startsWith("cost") ? `₹${card.value}` : String(card.value);
           return (
             <button
               key={key}

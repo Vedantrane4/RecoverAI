@@ -63,6 +63,7 @@ class GeminiModel:
         self._day_start, self._day_count = time.monotonic(), 0
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), transport=transport, follow_redirects=False)
         self.calls = 0
+        self.last_usage: dict[str, int] | None = None
 
     def _take_budget(self) -> None:
         now = time.monotonic()
@@ -96,7 +97,11 @@ class GeminiModel:
             logger.warning("model call returned HTTP %d", r.status_code)
             raise ModelUnavailable(f"http_{r.status_code}")
         try:
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            data = r.json()
+            usage = data.get("usageMetadata") or {}
+            self.last_usage = {"input_tokens": int(usage.get("promptTokenCount") or 0),
+                               "output_tokens": int(usage.get("candidatesTokenCount") or 0)}
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
             out = json.loads(text)
         except (KeyError, IndexError, ValueError, TypeError):
             raise ModelUnavailable("unparseable model response") from None

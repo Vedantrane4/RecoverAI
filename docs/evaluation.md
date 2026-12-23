@@ -41,8 +41,20 @@ python tools/replay_report.py ../private/sample_conversations.jsonl ../private/p
 | After fixes (rules only) | 97.7% | 97.7% | 96.9% | 0 |
 | **After fixes + Gemini fallback** | **99.3%** | **99.3%** | **98.9%** | **0** |
 
-Gemini run: 7 model calls; one got HTTP 503 from Google and fell back to the rules without breaking the
-conversation. Strict pass by language with Gemini: en 100% (94), hi 100% (69), hinglish 98.9% (88),
+Gemini runs: 7 model calls each; in each run one call got HTTP 503 from Google and fell back to the rules
+without breaking the conversation. Two runs gave 99.3% and 99.7% strict (the model output and Google's
+availability vary between runs; the table shows the lower one).
+
+## Cost per rescue (G1)
+
+Second Gemini run, from recorded token counts: 7 calls, 1,581 input + 297 output tokens. At the Gemini
+3.5 Flash-Lite paid list price ($0.30 / $2.50 per 1M tokens, ₹85 per $, an assumption) that is
+**₹0.10 for all 300 conversations**, so **₹0.0006 per recovery action** (183 booked recovery actions).
+The free tier actually used costs ₹0. Channel cost is ₹0 (own web chat). **Not included because
+not provided:** hosting and desk labour per handoff; set `COST_INFRA_INR_PER_MONTH` and
+`COST_LABOUR_INR_PER_HANDOFF`, and the console's cost card includes them. **Cost per delivered rescue is
+N/A** until the TMS provides delivery events: a booked re-attempt is not a delivery. For finance: at
+₹150–₹200 per avoided RTO, the model cost is negligible; desk time on handoffs will dominate. Strict pass by language with Gemini: en 100% (94), hi 100% (69), hinglish 98.9% (88),
 ta 98.0% (49). Remaining 2 misses: 1 close_politely → redirect, 1 opt_out → no action. Neither wrote
 anything; with the remaining opt_out the customer gets a clarifying question instead of the opt-out.
 

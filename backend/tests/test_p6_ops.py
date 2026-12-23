@@ -355,8 +355,38 @@ async def test_metrics_have_denominators_and_unavailable_values_stay_unavailable
     cards = o["cards"]
     assert cards["contacted"]["denominator"] == "eligible" and cards["replied"]["rate"] == 1.0
     assert cards["resolved"]["value"] == 2 and cards["recovery"]["value"] == 1 and cards["rto"]["value"] == 1
-    assert cards["cost_per_recovery"]["value"] is None and cards["verified_rescues"]["value"] is None
+    # Known cost is ₹0 here (fake model, own web chat); hosting and labour are reported as not provided.
+    assert cards["cost_per_recovery"]["value"] == 0.0 and "Not yet included: hosting, desk labour" in cards["cost_per_recovery"]["note"]
+    assert cards["cost_per_rescue"]["value"] is None and cards["verified_rescues"]["value"] is None
+    assert o["cost"]["infra_inr"] is None and o["cost"]["labour_inr"] is None and o["cost"]["recovery_actions"] == 1
     assert cards["median_resolution_minutes"]["value"] is not None
     reasons = {row["key"]: row for row in o["breakdown"]["reason"]}
     assert reasons["CUSTOMER_REFUSED"]["rto"] == 1 and reasons["CUSTOMER_NOT_REACHABLE"]["recovery"] == 1
     await c.aclose()
+
+
+async def test_cost_per_recovery_uses_recorded_tokens_and_stated_unit_costs(h: Harness) -> None:
+    from app.config import Settings
+    from app.models import TimelineEvent
+    from app.ops import OperatorView
+
+    a, _ = await eval_chat(h, 40)
+    await h.say(a, "tomorrow morning")
+    await h.say(a, "yes")
+    b, _ = await eval_chat(h, 41)
+    conv_b = await conv_of(h, b)
+    async with h.svc.sessionmaker() as s, s.begin():  # one recorded model call and one desk handoff
+        tenant = (await s.execute(select(Tenant.id))).scalars().first()
+        s.add(TimelineEvent(tenant_id=tenant, conversation_id=conv_b, actor="bot", event_type="model.consulted",
+                            data={"intent": "offtopic", "input_tokens": 1_000_000, "output_tokens": 100_000},
+                            created_at=h.clock.now()))
+        s.add(TimelineEvent(tenant_id=tenant, conversation_id=conv_b, actor="bot", event_type="handoff.requested",
+                            data={}, created_at=h.clock.now()))
+    h.svc.ops._settings = Settings(cost_channel_inr_per_conversation=0.5, cost_infra_inr_per_month=3000,
+                                   cost_labour_inr_per_handoff=20, cost_usd_inr=80)
+    admin = OperatorView("x", "x", "X", "admin", ["*"])
+    c = await h.svc.ops.cost(admin, await h.svc.ops.cases(admin))
+    # model: (1M x $0.30 + 0.1M x $2.50) / 1M x 80 = ₹44; channel 2 x 0.5 = ₹1; infra 1 day = ₹100; labour ₹20
+    assert (c["model_inr"], c["channel_inr"], c["infra_inr"], c["labour_inr"]) == (44.0, 1.0, 100.0, 20.0)
+    assert c["total_known_inr"] == 165.0 and c["recovery_actions"] == 1 and c["per_recovery_action_inr"] == 165.0
+    assert "All cost inputs provided" in c["note"]

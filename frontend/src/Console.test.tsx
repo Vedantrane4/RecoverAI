@@ -51,7 +51,7 @@ describe("Console", () => {
     handler = () => ({ body: { generated_at: "", suppressed: 0, missing_attempt_time: 0, breakdown: {},
       cards: Object.fromEntries(["eligible", "contacted", "replied", "resolved", "recovery", "verified_rescues",
         "median_resolution_minutes", "nearing", "breached", "unknown", "rto", "outreach_within_30",
-        "unresolved_age_minutes", "cost_per_recovery"].map((k) => [k, { value: k === "verified_rescues" ? null : 3, label: k }])) } });
+        "unresolved_age_minutes", "cost_per_recovery", "cost_per_rescue"].map((k) => [k, { value: k === "verified_rescues" ? null : 3, label: k }])) } });
     const go = vi.fn();
     render(<OverviewView tick={0} go={go} />);
     fireEvent.click(await screen.findByTestId("card-resolved"));

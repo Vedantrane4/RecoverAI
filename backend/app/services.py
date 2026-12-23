@@ -76,7 +76,7 @@ class Services:
             handoff_after=timedelta(minutes=self.settings.handoff_minutes), data_source=self.data_source,
             turn_lock=self.chat._turn_lock)
         self.chat.safety = self.safety
-        self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client)
+        self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client, settings=self.settings)
 
     @property
     def data_source(self) -> str:

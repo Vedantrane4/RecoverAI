@@ -72,7 +72,12 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
             and pending_now.status == "PENDING" else None}
     it, model_used = await classify(text_in, now, svc.model, protected_terms=names, context=hint)
     if model_used:
-        await svc._timeline(conv, "bot", "model.consulted", {"intent": it.intent})
+        usage = getattr(svc.model, "last_usage", None) or {}
+        await svc._timeline(conv, "bot", "model.consulted",
+                            {"intent": it.intent, "input_tokens": usage.get("input_tokens", 0),
+                             "output_tokens": usage.get("output_tokens", 0)})
+        if hasattr(svc.model, "last_usage"):
+            svc.model.last_usage = None
     await svc._update_language(conv, it)
     ctx = TurnContext(svc, conv, event, turn)
     latest = await svc._latest_proposal(conv.id)
