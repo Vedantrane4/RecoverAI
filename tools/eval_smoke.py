@@ -66,10 +66,16 @@ def main() -> int:
     key = _key(args.key_env)
     auth = {"Authorization": f"Bearer {key}"}
 
-    status, page = _call("GET", f"{TMS}/v1/ndr?status=open&page=1&per_page=50", headers=auth)
-    candidates = [r for r in page.get("data", []) if r.get("reason_code") == args.reason]
-    if status != 200 or len(candidates) <= args.skip:
-        sys.exit(f"could not find an open {args.reason} NDR (HTTP {status})")
+    candidates: list[dict] = []
+    page_no, status = 1, 200
+    while page_no and len(candidates) <= args.skip:  # read further pages only when --skip needs them
+        status, page = _call("GET", f"{TMS}/v1/ndr?status=open&page={page_no}&per_page=50", headers=auth)
+        if status != 200:
+            break
+        candidates += [r for r in page.get("data", []) if r.get("reason_code") == args.reason]
+        page_no = page.get("next_page")
+    if len(candidates) <= args.skip:
+        sys.exit(f"could not find {args.skip + 1} open {args.reason} NDRs (HTTP {status}); use a smaller --skip")
     awb = candidates[args.skip]["awb"]
     _, before = _call("GET", f"{TMS}/v1/shipments/{awb}", headers=auth)
     print(f"AWB …{awb[-4:]}  before: status={before.get('status')} next_attempt={before.get('next_attempt')} "
