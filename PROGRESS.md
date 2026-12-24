@@ -54,6 +54,12 @@ P7 (steps 2–5, 8, 9) | see git log | `python tools/run_challenges.py`; `python
 - **Test isolation fix:** `conftest.py` now also clears `TWILIO_*`, `VOICE_*`, `MODEL_*`, `COST_*` and
   `OPERATOR_*`, because the API container receives the real `.env` values. That made one voice-config test pass
   validation it should have failed.
+- **UI polish:** `frontend/src/{index.css,Chat.tsx,Console.tsx,Rider.tsx}`, `frontend/index.html`. AccioJob-inspired
+  theme (navy, indigo-violet, orange accent) as CSS theme variables; no web fonts or third-party requests. Animated
+  delivery rider (inline SVG) in the customer chat driven only by the server state: it reaches the house only when
+  the conversation is `VERIFIED`, and is hidden after STOP. Looping rider on the console sign-in page. Reduced motion
+  respected. No behaviour change. Frontend **13 passed / 0 failed** (new rider-state test), build OK; challenge
+  suite re-run **32 / 32**.
 
 ### P7 step 1 details (replay)
 
