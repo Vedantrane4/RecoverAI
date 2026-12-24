@@ -27,7 +27,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-export type Me = { username: string; display_name: string; role: string; all_tenants?: boolean };
+export type Me = {
+  username: string; display_name: string; role: string; all_tenants?: boolean;
+  environment?: { tms: "fake" | "fake_http" | "http"; model: "fake" | "gemini"; voice: boolean };
+};
 export type Card = { value: number | null; rate?: number | null; label: string; note?: string; p90?: number | null; denominator?: string; kpi?: string };
 export type BreakdownRow = { key: string; eligible: number; contacted: number; replied: number; resolved: number; recovery: number; rto: number; cost: number | null };
 export type Overview = { generated_at: string; cards: Record<string, Card>; suppressed: number; missing_attempt_time: number; breakdown: Record<string, BreakdownRow[]> };

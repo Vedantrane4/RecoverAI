@@ -93,6 +93,8 @@ async def test_session_cookie_is_httponly_and_strict(h: Harness) -> None:
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/api" in cookie
     assert PASSWORD not in r.text
+    env = (await c.get("/api/ops/me")).json()["environment"]
+    assert env == {"tms": "fake", "model": "fake", "voice": False}  # labels the data source; no secrets
     await c.aclose()
 
 

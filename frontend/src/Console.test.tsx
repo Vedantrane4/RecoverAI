@@ -47,6 +47,14 @@ describe("Console", () => {
     expect(login.init!.credentials).toBe("same-origin");
   });
 
+  it("header labels which data the desk is looking at", async () => {
+    handler = (url) => (url.endsWith("/me") ? { body: { ...me, environment: { tms: "http", model: "gemini", voice: false } } }
+      : url.includes("/overview") ? { body: { generated_at: "", suppressed: 0, missing_attempt_time: 0, breakdown: {},
+        cards: { eligible: { value: 0, label: "Eligible" } } } } : { body: {} });
+    render(<Console />);
+    expect((await screen.findByTestId("env")).textContent).toContain("LIVE sandbox TMS");
+  });
+
   it("KPI cards open the underlying queue", async () => {
     handler = () => ({ body: { generated_at: "", suppressed: 0, missing_attempt_time: 0, breakdown: {},
       cards: Object.fromEntries(["eligible", "contacted", "replied", "resolved", "recovery", "verified_rescues",
