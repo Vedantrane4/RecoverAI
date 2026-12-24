@@ -60,6 +60,15 @@ P7 (steps 2–5, 8, 9) | see git log | `python tools/run_challenges.py`; `python
   the conversation is `VERIFIED`, and is hidden after STOP. Looping rider on the console sign-in page. Reduced motion
   respected. No behaviour change. Frontend **13 passed / 0 failed** (new rider-state test), build OK; challenge
   suite re-run **32 / 32**.
+- **Impact & trust page:** `GET /api/ops/impact` (`app/ops.py` `impact()`, `app/ops_routes.py`) and
+  `frontend/src/Impact.tsx`. Counted only from stored records: funnel, verified outcomes by action, consent before
+  every write, outbound messages after a STOP receipt, opt-out sync, retries with the same Idempotency-Key, unknown
+  outcomes reconciled, guardrail refusals, model calls, takeovers. No savings figure from the server; the console
+  multiplies booked recovery actions by a value the operator types in and labels it an estimate. Tests:
+  `test_impact_and_trust_counts_come_from_stored_records` (counts, auth, tenant scope) and `Impact.test.tsx`
+  (3 tests, including a broken guarantee shown as failing). Backend **268 passed / 0 failed** (SQLite), frontend
+  **16 / 0**, build OK. Live Docker (sandbox data): 28 NDRs, 18 resolved, 16 recovery bookings, 18 / 18 writes
+  confirmed, 0 messages after STOP, 0 open TMS checks.
 
 ### P7 step 1 details (replay)
 

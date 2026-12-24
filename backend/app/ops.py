@@ -21,7 +21,7 @@ from app.actions import SPECS
 from app.chat import mask_awb
 from app.clock import Clock
 from app.models import (BrandPolicy, Conversation, Job, Message, NdrEvent, Operation, Operator, OperatorSession,
-                        Proposal, Tenant, TimelineEvent)
+                        OptOut, Proposal, Tenant, TimelineEvent)
 from app.rules import DEFAULT_ALLOWED_ACTIONS
 from app.safety import SafetyService
 from app.tms.errors import TMSError
@@ -33,6 +33,11 @@ RECOVERY_ACTIONS = {"reattempt", "address", "prepaid"}
 UNRESOLVED_OPS = {"UNKNOWN", "NEEDS_REVIEW", "FAILED", "DISPATCHING", "PENDING"}
 LANGS = ["en", "hinglish", "hi", "ta"]
 POLICY_ACTIONS = sorted(DEFAULT_ALLOWED_ACTIONS - {"opt_out"})  # opt-out can never be disabled
+# Requests the rules refused before any TMS write (unsafe dates, bad PINs, promises, unconfirmed changes).
+GUARDRAIL_EVENTS = ("proposal.refused", "confirm.refused", "date.rejected", "address.pin_rejected",
+                    "address.pin_unserviceable", "policy.declined_promise")
+TRUST_EVENTS = (*GUARDRAIL_EVENTS, "opt_out.synced", "opt_out.sync_failed", "operation.unknown", "model.consulted",
+                "sensitive.redacted", "operator.takeover", "handoff.requested")
 
 
 class OpsError(Exception):
@@ -238,6 +243,64 @@ class OpsService:
             "note": ("Model cost from recorded token counts at the paid list price (the free tier costs ₹0). "
                      + (f"Not yet included: {', '.join(missing)} (set COST_INFRA_INR_PER_MONTH / "
                         "COST_LABOUR_INR_PER_HANDOFF)." if missing else "All cost inputs provided.")),
+        }
+
+    async def impact(self, op: OperatorView) -> dict[str, Any]:
+        """Impact and trust summary, counted from stored records only (no estimates, no sample data).
+
+        Money saved is deliberately absent: it needs a return cost the data does not contain, so the
+        console multiplies verified recovery actions by a value the operator types in and labels it."""
+        now = self._clock.now()
+        cases = await self.cases(op)
+        cards = metrics(cases, now)["cards"]
+        cost = await self.cost(op, cases)
+        async with self._sm() as session:
+            ops_rows = (await session.execute(select(
+                Operation.conversation_id, Operation.action, Operation.status, Operation.attempts,
+                Operation.reconcile_checks, Proposal.confirmed_at).join(Proposal, Proposal.id == Operation.proposal_id)
+                .where(*self._scope(op, Operation.tenant_id)))).all()
+            counts = dict((await session.execute(select(TimelineEvent.event_type, func.count()).where(
+                TimelineEvent.event_type.in_(TRUST_EVENTS), *self._scope(op, TimelineEvent.tenant_id))
+                .group_by(TimelineEvent.event_type))).all())
+            receipts = dict((await session.execute(select(Message.conversation_id, func.min(Message.created_at)).where(
+                Message.kind == "stop.receipt", *self._scope(op, Message.tenant_id))
+                .group_by(Message.conversation_id))).all())
+            after_stop = (await session.execute(select(Message.conversation_id, Message.created_at).where(
+                Message.direction == "out", Message.kind != "stop.receipt",
+                Message.conversation_id.in_(list(receipts) or ["-"])))).all()
+            operator_msgs = (await session.execute(select(func.count()).select_from(Message).where(
+                Message.sender.like("operator:%"), *self._scope(op, Message.tenant_id)))).scalar_one()
+            opt_outs = (await session.execute(select(func.count()).select_from(OptOut).where(
+                *self._scope(op, OptOut.tenant_id)))).scalar_one()
+        leaked = sum(1 for cid, at in after_stop if utc(at) > utc(receipts[cid]))
+        succeeded = [r for r in ops_rows if r.status == "SUCCEEDED"]
+        outcomes = {a: len({r.conversation_id for r in succeeded if r.action == a})
+                    for a in ("reattempt", "address", "prepaid", "rto")}
+        c = lambda k: int(counts.get(k, 0))  # noqa: E731
+        return {
+            "generated_at": now.isoformat(),
+            "funnel": [{"key": k, "label": label, "value": cards[k]["value"]} for k, label in (
+                ("eligible", "Failed deliveries (NDRs)"), ("contacted", "Contacted"), ("replied", "Replied"),
+                ("resolved", "Resolved and verified in TMS"), ("recovery", "Recovery booked in TMS (not yet delivered)"))],
+            "outcomes": outcomes,
+            "verified_recovery_actions": cards["recovery"]["value"],
+            "cost": {"per_recovery_action_inr": cost["per_recovery_action_inr"],
+                     "total_known_inr": cost["total_known_inr"], "note": cost["note"]},
+            "trust": {
+                "consent": {"writes": len(ops_rows), "with_confirmation": sum(r.confirmed_at is not None for r in ops_rows)},
+                "stop": {"opted_out": opt_outs, "receipts": len(receipts), "messages_after_stop": leaked,
+                         "synced_to_tms": c("opt_out.synced"), "sync_failed": c("opt_out.sync_failed")},
+                "writes": {"verified": len(succeeded),
+                           "retries_same_key": sum(max((r.attempts or 0) - 1, 0) for r in ops_rows),
+                           "unknown_outcomes": c("operation.unknown"),
+                           "reconciled": sum((r.reconcile_checks or 0) > 0 for r in ops_rows),
+                           "open_checks": cards["unknown"]["value"]},
+                "guardrails": {"blocked": sum(c(k) for k in GUARDRAIL_EVENTS),
+                               "by_type": {k: c(k) for k in GUARDRAIL_EVENTS if c(k)}},
+                "privacy": {"model_calls": c("model.consulted"), "sensitive_redacted": c("sensitive.redacted")},
+                "humans": {"takeovers": c("operator.takeover"), "handoffs": c("handoff.requested"),
+                           "operator_messages": int(operator_msgs)},
+            },
         }
 
     # ---- conversation -------------------------------------------------------------------

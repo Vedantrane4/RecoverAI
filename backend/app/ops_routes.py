@@ -77,6 +77,10 @@ def install_ops(app: FastAPI) -> None:
     async def overview(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
         return await _ops(request).overview(op)
 
+    @r.get("/impact")
+    async def impact(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
+        return await _ops(request).impact(op)
+
     @r.get("/queue")
     async def queue(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
         allowed = {"kpi", "brand", "reason", "language", "state", "owner", "awb", "tenant", "min_age_hours",

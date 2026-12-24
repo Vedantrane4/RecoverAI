@@ -434,3 +434,47 @@ async def outbound_texts(h: Harness, cid: str) -> list[str]:
         rows = (await s.execute(select(Message).where(Message.conversation_id == conv, Message.direction == "out")
                                 .order_by(Message.created_at))).scalars().all()
     return [m.protected_text for m in rows]
+
+
+# ---- impact and trust ------------------------------------------------------------------------
+async def test_impact_and_trust_counts_come_from_stored_records(h: Harness) -> None:
+    a, _ = await eval_chat(h, 50)
+    await h.say(a, "tomorrow morning")
+    await h.say(a, "yes")                                   # one verified reattempt
+    b, _ = await eval_chat(h, 51, reason="CUSTOMER_REFUSED")
+    await h.say(b, "send it back")
+    await h.say(b, "yes")                                   # one verified return
+    d, _ = await eval_chat(h, 53)
+    await h.say(d, "day after tomorrow at 3am")             # unsafe slot: refused before any write
+    await add_operator(h, "fatima", ["*"])
+    await add_operator(h, "other", ["another-tenant"])
+    ops = await browser(h, "fatima")
+    await ops.post(f"/api/ops/conversations/{await conv_of(h, d)}/takeover", headers=H)
+    # STOP last: synthetic NDRs share one recipient, and opt-out is recipient-wide by design.
+    c, _ = await eval_chat(h, 52)
+    await h.say(c, "STOP")
+    await h.say(c, "hello?")                                # nothing may be sent after STOP
+    await h.say(c, "tomorrow evening")
+    # STOP last: synthetic NDRs share one recipient, and opt-out is recipient-wide by design.
+
+    anon = httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test")
+    assert (await anon.get("/api/ops/impact")).status_code == 401
+    r = (await ops.get("/api/ops/impact")).json()
+    funnel = {f["key"]: f["value"] for f in r["funnel"]}
+    assert funnel == {"eligible": 4, "contacted": 4, "replied": 4, "resolved": 2, "recovery": 1}
+    assert r["outcomes"] == {"reattempt": 1, "address": 0, "prepaid": 0, "rto": 1}
+    assert r["verified_recovery_actions"] == 1
+    t = r["trust"]
+    assert t["consent"] == {"writes": 2, "with_confirmation": 2}
+    assert t["stop"]["opted_out"] == 1 and t["stop"]["receipts"] == 1 and t["stop"]["messages_after_stop"] == 0
+    assert t["writes"]["verified"] == 2 and t["writes"]["open_checks"] == 0
+    assert t["humans"]["takeovers"] == 1
+    assert "money" not in str(r).lower() and "saved" not in str(r).lower()  # no invented savings
+
+    # Another tenant's operator sees none of it.
+    other = await browser(h, "other")
+    o = (await other.get("/api/ops/impact")).json()
+    assert {f["key"]: f["value"] for f in o["funnel"]}["eligible"] == 0
+    assert o["trust"]["consent"]["writes"] == 0 and o["trust"]["stop"]["opted_out"] == 0
+    for client in (anon, ops, other):
+        await client.aclose()

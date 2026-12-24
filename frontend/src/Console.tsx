@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Conversation, type Me, type Overview, type Policy, type QueueItem } from "./opsApi";
+import ImpactView from "./Impact";
 import { RiderLoop } from "./Rider";
 
-type Route = { view: "overview" | "queue" | "policy"; filters: Record<string, string>; c?: string };
+type Route = { view: "overview" | "impact" | "queue" | "policy"; filters: Record<string, string>; c?: string };
 
 function readRoute(): Route {
   const q = new URLSearchParams(window.location.search);
@@ -12,7 +13,7 @@ function readRoute(): Route {
   q.forEach((v, k) => {
     if (!["view", "c"].includes(k) && v) filters[k] = v;
   });
-  return { view: ["overview", "queue", "policy"].includes(view) ? view : "overview", filters, c };
+  return { view: ["overview", "impact", "queue", "policy"].includes(view) ? view : "overview", filters, c };
 }
 
 function writeRoute(r: Route) {
@@ -170,6 +171,7 @@ function useLive(onChange: () => void): "live" | "reconnecting" | "connecting" {
 
 const NAV = [
   { v: "overview", label: "Overview" },
+  { v: "impact", label: "Impact & trust" },
   { v: "queue", label: "Shipment queue" },
   { v: "policy", label: "Analytics & policy" },
 ] as const;
@@ -235,6 +237,8 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <ConversationView id={route.c} me={me} tick={tick} filters={route.filters} go={go} />
         ) : route.view === "overview" ? (
           <OverviewView tick={tick} go={go} />
+        ) : route.view === "impact" ? (
+          <ImpactView tick={tick} />
         ) : route.view === "queue" ? (
           <QueueView tick={tick} filters={route.filters} go={go} />
         ) : (
