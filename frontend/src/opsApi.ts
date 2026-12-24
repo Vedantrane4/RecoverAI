@@ -27,7 +27,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-export type Me = { username: string; display_name: string; role: string; all_tenants?: boolean };
+export type Me = {
+  username: string; display_name: string; role: string; all_tenants?: boolean;
+  environment?: { tms: "fake" | "fake_http" | "http"; model: "fake" | "gemini"; voice: boolean };
+};
 export type Card = { value: number | null; rate?: number | null; label: string; note?: string; p90?: number | null; denominator?: string; kpi?: string };
 export type BreakdownRow = { key: string; eligible: number; contacted: number; replied: number; resolved: number; recovery: number; rto: number; cost: number | null };
 export type Overview = { generated_at: string; cards: Record<string, Card>; suppressed: number; missing_attempt_time: number; breakdown: Record<string, BreakdownRow[]> };
@@ -54,8 +57,25 @@ export type Conversation = {
 };
 export type Policy = { tenant_id: string; tenant: string; brand: string; version: number; allowed_actions: string[]; enabled_languages: string[]; tone: string; tones: string[]; support_contact: string | null; locked: string[] };
 
+export type Impact = {
+  generated_at: string;
+  funnel: { key: string; label: string; value: number | null }[];
+  outcomes: Record<"reattempt" | "address" | "prepaid" | "rto", number>;
+  verified_recovery_actions: number | null;
+  cost: { per_recovery_action_inr: number | null; total_known_inr: number; note: string };
+  trust: {
+    consent: { writes: number; with_confirmation: number };
+    stop: { opted_out: number; receipts: number; messages_after_stop: number; synced_to_tms: number; sync_failed: number };
+    writes: { verified: number; retries_same_key: number; unknown_outcomes: number; reconciled: number; open_checks: number | null };
+    guardrails: { blocked: number; by_type: Record<string, number> };
+    privacy: { model_calls: number; sensitive_redacted: number };
+    humans: { takeovers: number; handoffs: number; operator_messages: number };
+  };
+};
+
 export const api = {
   me: () => call<Me>("GET", "/me"),
+  impact: () => call<Impact>("GET", "/impact"),
   login: (username: string, password: string) => call<Me>("POST", "/login", { username, password }),
   logout: () => call("POST", "/logout"),
   overview: () => call<Overview>("GET", "/overview"),

@@ -69,13 +69,20 @@ def install_ops(app: FastAPI) -> None:
         return {"ok": True}
 
     @r.get("/me")
-    async def me(op: OperatorView = Depends(current_operator)) -> dict:
+    async def me(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
+        s = request.app.state.services.settings
+        # Which data this desk is looking at, so live and synthetic records are never confused on screen.
         return {"username": op.username, "display_name": op.display_name, "role": op.role,
-                "all_tenants": "*" in op.tenant_ids}
+                "all_tenants": "*" in op.tenant_ids,
+                "environment": {"tms": s.tms_provider, "model": s.model_provider, "voice": bool(s.voice_enabled)}}
 
     @r.get("/overview")
     async def overview(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
         return await _ops(request).overview(op)
+
+    @r.get("/impact")
+    async def impact(request: Request, op: OperatorView = Depends(current_operator)) -> dict:
+        return await _ops(request).impact(op)
 
     @r.get("/queue")
     async def queue(request: Request, op: OperatorView = Depends(current_operator)) -> dict:

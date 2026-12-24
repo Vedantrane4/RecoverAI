@@ -1,8 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Conversation, type Me, type Overview, type Policy, type QueueItem } from "./opsApi";
+import { ProjectGuide } from "./Guide";
+import ImpactView from "./Impact";
 import { RiderLoop } from "./Rider";
 
-type Route = { view: "overview" | "queue" | "policy"; filters: Record<string, string>; c?: string };
+type View = "overview" | "impact" | "queue" | "policy" | "guide";
+type Route = { view: View; filters: Record<string, string>; c?: string };
+const VIEWS: View[] = ["overview", "impact", "queue", "policy", "guide"];
 
 function readRoute(): Route {
   const q = new URLSearchParams(window.location.search);
@@ -12,7 +16,7 @@ function readRoute(): Route {
   q.forEach((v, k) => {
     if (!["view", "c"].includes(k) && v) filters[k] = v;
   });
-  return { view: ["overview", "queue", "policy"].includes(view) ? view : "overview", filters, c };
+  return { view: VIEWS.includes(view) ? view : "overview", filters, c };
 }
 
 function writeRoute(r: Route) {
@@ -55,6 +59,37 @@ function Pill({ children, tone }: { children: React.ReactNode; tone?: string }) 
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${tone ?? "bg-slate-100 text-slate-600 ring-slate-200"}`}>
       {children}
+    </span>
+  );
+}
+
+/** One-line explanation at the top of each view: what it is for and which requirement it covers. */
+function PageIntro({ title, children, covers }: { title: string; children: React.ReactNode; covers: string }) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-2 animate-fade-up">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-xl font-bold text-ink-900">{title}</h1>
+        <p className="mt-0.5 max-w-3xl text-sm text-slate-500">{children}</p>
+      </div>
+      <span className="rounded-full bg-brand-50 px-3 py-1 text-[11px] font-medium text-brand-700 ring-1 ring-brand-100">
+        Covers: {covers}
+      </span>
+    </div>
+  );
+}
+
+function EnvBadge({ env }: { env: Me["environment"] }) {
+  if (!env) return null;
+  const live = env.tms === "http";
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${
+        live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-amber-400/10 text-amber-300 ring-amber-400/30"}`}
+      data-testid="env"
+      title={`TMS: ${env.tms} · model: ${env.model} · voice: ${env.voice ? "on" : "off"}`}
+    >
+      {live ? "LIVE sandbox TMS" : "FAKE TMS (synthetic)"}
+      <span className="font-normal opacity-80">· AI: {env.model === "gemini" ? "rules + Gemini" : "rules only"}</span>
     </span>
   );
 }
@@ -135,6 +170,13 @@ export function Login({ onDone }: { onDone: (m: Me) => void }) {
               Sign in
             </button>
           </form>
+          <a href="/about" className="mt-4 flex items-center justify-between rounded-2xl border border-brand-100 bg-brand-50/60 px-4 py-3 text-sm transition hover:border-brand-300 hover:bg-brand-50">
+            <span>
+              <span className="block font-semibold text-brand-800">New here? See what RecoverAI does</span>
+              <span className="block text-xs text-slate-500">How it works, requirement coverage and results. No sign-in needed.</span>
+            </span>
+            <span className="text-brand-600" aria-hidden>→</span>
+          </a>
         </div>
       </main>
     </div>
@@ -170,8 +212,10 @@ function useLive(onChange: () => void): "live" | "reconnecting" | "connecting" {
 
 const NAV = [
   { v: "overview", label: "Overview" },
+  { v: "impact", label: "Impact & trust" },
   { v: "queue", label: "Shipment queue" },
   { v: "policy", label: "Analytics & policy" },
+  { v: "guide", label: "Project guide" },
 ] as const;
 
 function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
@@ -193,14 +237,14 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
       <header className="sticky top-0 z-20 bg-linear-to-r from-ink-900 via-brand-950 to-ink-900 text-white shadow-lg shadow-ink-900/20">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Logo light />
-          <nav className="flex gap-1 rounded-xl bg-white/5 p-1 text-sm ring-1 ring-white/10">
+          <nav className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-white/5 p-1 text-sm ring-1 ring-white/10 [scrollbar-width:none]">
             {NAV.map(({ v, label }) => {
               const active = route.view === v && !route.c;
               return (
                 <button
                   key={v}
                   onClick={() => go({ view: v, filters: {} })}
-                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium transition ${
                     active ? "bg-white text-brand-800 shadow" : "text-brand-100/80 hover:bg-white/10 hover:text-white"}`}
                 >
                   {label}
@@ -208,8 +252,10 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
               );
             })}
           </nav>
+          <span className="ml-auto" />
+          <EnvBadge env={me.environment} />
           <span
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
               live === "live" ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-amber-400/10 text-amber-300 ring-amber-400/30"}`}
             data-testid="live"
           >
@@ -235,8 +281,12 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <ConversationView id={route.c} me={me} tick={tick} filters={route.filters} go={go} />
         ) : route.view === "overview" ? (
           <OverviewView tick={tick} go={go} />
+        ) : route.view === "impact" ? (
+          <ImpactView tick={tick} />
         ) : route.view === "queue" ? (
           <QueueView tick={tick} filters={route.filters} go={go} />
+        ) : route.view === "guide" ? (
+          <main className="p-4 sm:p-6"><ProjectGuide /></main>
         ) : (
           <PolicyView me={me} tick={tick} />
         )}
@@ -247,9 +297,14 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
 /* ---------- overview ---------- */
 
-const CARD_ORDER = ["contacted", "replied", "resolved", "recovery", "verified_rescues", "median_resolution_minutes",
-  "nearing", "breached", "unknown", "rto", "outreach_within_30", "unresolved_age_minutes", "cost_per_recovery",
-  "cost_per_rescue"];
+const CARD_GROUPS = [
+  { title: "Reach", hint: "Did we contact customers fast enough?",
+    keys: ["contacted", "replied", "outreach_within_30", "nearing", "breached"] },
+  { title: "Outcomes", hint: "What changed in the TMS, verified",
+    keys: ["resolved", "recovery", "verified_rescues", "rto", "median_resolution_minutes"] },
+  { title: "Risk and cost", hint: "What needs attention, and what it costs",
+    keys: ["unknown", "unresolved_age_minutes", "cost_per_recovery", "cost_per_rescue"] },
+];
 
 const CARD_ACCENT: Record<string, string> = {
   resolved: "from-emerald-500 to-emerald-400",
@@ -269,22 +324,9 @@ export function OverviewView({ tick, go }: { tick: number; go: (r: Route) => voi
     api.overview().then(setData).catch(() => undefined);
   }, [tick]);
   if (!data) return <Loading label="Loading metrics…" />;
-  return (
-    <main className="space-y-6 p-4 sm:p-6">
-      <section className="relative animate-fade-up overflow-hidden rounded-2xl bg-linear-to-r from-brand-700 via-brand-600 to-brand-500 p-6 text-white shadow-lg shadow-brand-600/20">
-        <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-accent-500/30 blur-3xl" aria-hidden />
-        <p className="relative text-xs font-semibold uppercase tracking-[0.18em] text-brand-100">Recovery overview</p>
-        <p className="relative mt-1 text-3xl font-bold">
-          {data.cards.eligible.value} <span className="text-base font-medium text-brand-100">eligible NDRs</span>
-        </p>
-        <p className="relative mt-2 text-xs text-brand-100/90">
-          Eligible NDRs: {data.cards.eligible.value} · suppressed {data.suppressed} · missing attempt time{" "}
-          {data.missing_attempt_time}. Targets are client goals, not measured results.
-        </p>
-      </section>
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-        {CARD_ORDER.map((key, idx) => {
+  const renderCard = (key: string, idx: number) => {
           const card = data.cards[key];
+          if (!card) return null;
           const kpi = card.kpi ?? (["median_resolution_minutes", "unresolved_age_minutes", "cost_per_recovery",
             "verified_rescues", "outreach_within_30", "cost_per_rescue"].includes(key) ? undefined : key);
           const value = card.value === null || card.value === undefined ? "N/A" : key.endsWith("minutes") ? `${card.value} min`
@@ -314,8 +356,35 @@ export function OverviewView({ tick, go }: { tick: number; go: (r: Route) => voi
               )}
             </button>
           );
-        })}
+  };
+  return (
+    <main className="space-y-6 p-4 sm:p-6">
+      <PageIntro title="Overview" covers="Ops · drill-down metrics">
+        Today's recovery numbers. Every card with "View →" opens the exact shipments behind it, and each rate shows its
+        denominator.
+      </PageIntro>
+      <section className="relative animate-fade-up overflow-hidden rounded-2xl bg-linear-to-r from-brand-700 via-brand-600 to-brand-500 p-6 text-white shadow-lg shadow-brand-600/20">
+        <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-accent-500/30 blur-3xl" aria-hidden />
+        <p className="relative text-xs font-semibold uppercase tracking-[0.18em] text-brand-100">Recovery overview</p>
+        <p className="relative mt-1 text-3xl font-bold">
+          {data.cards.eligible.value} <span className="text-base font-medium text-brand-100">eligible NDRs</span>
+        </p>
+        <p className="relative mt-2 text-xs text-brand-100/90">
+          Eligible NDRs: {data.cards.eligible.value} · suppressed {data.suppressed} · missing attempt time{" "}
+          {data.missing_attempt_time}. Targets are client goals, not measured results.
+        </p>
       </section>
+      {CARD_GROUPS.map((g, gi) => (
+        <section key={g.title} aria-label={g.title}>
+          <div className="mb-2 flex items-baseline gap-2">
+            <h2 className="text-sm font-semibold text-ink-900">{g.title}</h2>
+            <p className="text-xs text-slate-400">{g.hint}</p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {g.keys.map((key, idx) => renderCard(key, gi * 5 + idx))}
+          </div>
+        </section>
+      ))}
       <div className="grid gap-4 xl:grid-cols-3">
         {(["language", "brand", "reason"] as const).map((k) => (
           <Breakdown key={k} title={`By ${k}`} rows={data.breakdown[k] ?? []} onPick={(v) => go({ view: "queue", filters: { [k]: v } })} />
@@ -379,10 +448,16 @@ export function QueueView({ tick, filters, go, compact = false, selected }: {
     api.queue(filters).then(setData).catch(() => undefined);
   }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <main className={compact ? "" : "p-4 sm:p-6"}>
+    <main className={compact ? "" : "space-y-4 p-4 sm:p-6"}>
+      {!compact && (
+        <PageIntro title="Shipment queue" covers="Ops · queue, filters, next action">
+          Every failed delivery, sorted by what needs doing first: unknown TMS writes, then cases close to the 30-minute
+          outreach target. Click a row to open the conversation.
+        </PageIntro>
+      )}
       {!compact && (
         <form
-          className="card mb-4 flex flex-wrap items-end gap-3 p-4"
+          className="card flex flex-wrap items-end gap-3 p-4"
           onSubmit={(e) => {
             e.preventDefault();
             go({ view: "queue", filters: Object.fromEntries(Object.entries(draft).filter(([, v]) => v)) });
@@ -415,6 +490,12 @@ export function QueueView({ tick, filters, go, compact = false, selected }: {
         <>
           <p className="mb-2 text-xs font-medium text-slate-500" data-testid="queue-total">{data.total} cases</p>
           <ul className="card divide-y divide-slate-100 overflow-hidden">
+            {!compact && data.items.length > 0 && (
+              <li className="hidden grid-cols-6 gap-2 border-l-4 border-transparent bg-slate-50 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-400 md:grid" aria-hidden>
+                <span>Brand · AWB</span><span>Next action</span><span>Failure reason</span><span>Language · status</span>
+                <span>Owner</span><span>Due</span>
+              </li>
+            )}
             {data.items.length === 0 && <li className="p-6 text-center text-sm text-slate-400">No cases match these filters.</li>}
             {data.items.map((i) => {
               const active = selected === i.conversation_id;
@@ -505,6 +586,12 @@ export function ConversationView({ id, me, tick, filters, go }: {
           )}
         </div>
         {error && <p className="bg-red-50 px-4 py-1.5 text-xs text-red-700" role="alert">{error}</p>}
+        <p className="flex flex-wrap gap-3 border-b border-slate-100 px-4 py-1.5 text-[11px] text-slate-400" aria-hidden>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full border border-slate-300 bg-white" />Customer</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand-600" />Bot</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-accent-500" />Operator</span>
+          <span className="ml-auto">{c.owner === "bot" ? "Take over to pause the bot and reply yourself." : "The bot is paused while a person owns this chat."}</span>
+        </p>
         <div className="max-h-[60vh] flex-1 space-y-2.5 overflow-y-auto bg-slate-50/60 p-4">
           {c.messages.map((m, i) => (
             <div key={i} className={`flex animate-fade-up ${m.direction === "in" ? "justify-start" : "justify-end"}`}>
@@ -581,6 +668,10 @@ export function PolicyView({ me, tick }: { me: Me; tick: number }) {
   if (!rows) return <Loading label="Loading policies…" />;
   return (
     <main className="space-y-4 p-4 sm:p-6">
+      <PageIntro title="Analytics & policy" covers="Ops · brand policy · tone (bonus)">
+        Per-brand settings: which actions the bot may offer, which languages it uses and its tone. Comparisons by
+        language, brand and reason are on the Overview.
+      </PageIntro>
       <p className="rounded-xl bg-brand-50 px-4 py-3 text-xs text-brand-900 ring-1 ring-brand-100">
         Brand settings can restrict actions and languages. They can never weaken STOP, consent, the date window or PIN checks.
         {me.role !== "admin" && " Only an admin can save changes."}

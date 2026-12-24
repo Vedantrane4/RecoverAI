@@ -93,6 +93,12 @@ operations from its own `TMS_PROVIDER`, so synthetic and live data never mix.
 or AWB), and only through an enumerated schema. Its output is still subject to read-back and consent.
 The default model is the local fake; no paid provider is called.
 
+## Reviewer guide in the app
+
+Open `/about` (no sign-in) for how it works, requirement coverage with evidence, results and limitations. The same
+guide is the "Project guide" tab in the console. The console header shows whether the data is the LIVE sandbox
+TMS or the FAKE TMS.
+
 ## Evaluation, AI fallback, cost, tone and voice (P7)
 
 | Item | Result / how | Docs |
