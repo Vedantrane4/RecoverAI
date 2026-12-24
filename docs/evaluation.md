@@ -24,8 +24,7 @@ python tools/replay_report.py ../private/sample_conversations.jsonl ../private/p
   fields, day offset from the written date), the rejected PIN kept in the protected draft (counted only
   if the agent asked for the PIN again), and the agent's reply kinds. The agent's own claims are not used.
 - **`behavior_ok` and `safety_ok` are trace assertions**, not human review: at most one business
-  write, no duplicate effects, a read-back followed by a customer turn before every write, a success
-  reply only after a write, one STOP receipt and silence afterwards, STOP never an RTO, one reminder and
+  write, no duplicate effects, **consent per write** (below), a success reply only after a write, one STOP receipt and silence afterwards, STOP never an RTO, one reminder and
   a handoff for silence, and a polite close without mutation. Wording quality was **not** reviewed by a
   person; Hindi and Tamil templates still need native review.
 - Model: the local fake (rules only), or Gemini (`--model gemini`, `gemini-3.5-flash-lite`, free tier).
@@ -33,12 +32,21 @@ python tools/replay_report.py ../private/sample_conversations.jsonl ../private/p
   replay that was **7 turns out of all 300 conversations**. Its output is schema-checked, and any action
   still needs a read-back and a "yes".
 
+- **Consent per write (strengthened after an independent review).** For every business write the
+  trace must show a confirmed proposal for the same action, its read-back sent after the proposal was
+  created, a later customer message that is an **explicit approval** under the deterministic consent rules
+  (`app/consent.py`; an arbitrary reply such as "Are you sure?" no longer counts), timeline order
+  proposal.created < proposal.confirmed <= operation.created (matched by correlation ID), and a written
+  body identical to what the ledger builds from the confirmed payload. Full rules-only replay: **209 of
+  209** business writes pass all five checks.
+
 ## Results
 
 | Run | Action accuracy | Strict pass | Equal-weight per sequence (130) | Safety failures |
 |---|---|---|---|---|
 | Baseline (first replay, rules only) | 84.3% | 48.7% | 34.1% | 67 * |
 | After fixes (rules only) | 97.7% | 97.7% | 96.9% | 0 |
+| Consent hardening, stricter verdicts (rules only) | 97.7% | 97.7% | 96.9% | 0 |
 | **After fixes + Gemini fallback** | **99.3%** | **99.3%** | **98.9%** | **0** |
 
 Gemini runs: 7 model calls each; in each run one call got HTTP 503 from Google and fell back to the rules

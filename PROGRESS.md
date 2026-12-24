@@ -79,6 +79,45 @@ P7 (steps 2–5, 8, 9) | see git log | `python tools/run_challenges.py`; `python
   **268 passed / 0 failed** (SQLite), frontend **19 / 0**, build OK. Live Docker: `/about` 200, badge shows
   `tms=http, model=gemini`.
 
+### Consent and intent hardening (independent review findings)
+
+**Reproduced first** with new ASGI + fake TMS regression tests (`backend/tests/test_consent_hardening.py`),
+before any fix: **85 of 183 new tests failed**. Real TMS writes were made for "Are you sure?", "Don't confirm",
+"Yes but wait", "OK hold on", "Do I need to confirm?", "Yes but only after 9pm" and "Can you confirm the details
+first?" on every action (reattempt, address, prepaid, RTO: 28 writes); Hinglish/Hindi/Tamil "yes but wait"
+variants wrote too (8); a model that said "confirm" authorised writes (4/4); 11 natural opt-outs were missed;
+"Tomorrow evening doesn't work" proposed tomorrow evening; an out-of-window correction left the old read-back
+bookable by a later "yes".
+
+**Fixes** (rules, not test sentences):
+- `app/consent.py` (new): deterministic consent verdicts (approve, deny, question, hold, uncertain,
+  conditional, opt_out, unclear). Approval is an allow-list judgement: every token must be an approval or
+  politeness word, and any question, wait, uncertainty, condition, digit or negation withholds consent.
+- `app/chat_flows.py`: every reply to a pending read-back goes through `_consent_turn`; only `approve`
+  reaches the ledger (`_confirm` refuses anything else). Withheld consent keeps the proposal pending,
+  repeats the read-back or says nothing changed, and records `consent.withheld`. Denial withdraws.
+  The verdict is always computed from the customer's own text, so a model `confirm` cannot write.
+- `app/nlu.py`: clause-level preferences (`rejected_dates`, `rejected_slots`): refused values are never
+  proposed or carried over; "Morning nahi, evening" replaces only the slot. Wider opt-out patterns
+  (polite whole-message "please stop", "stop messages", "bas karo", Hindi and Tamil forms) while
+  "stop the delivery", "bus stop" and "Bas karo, kal subah bhej do" stay non-opt-outs.
+- `_reattempt`: a refused or out-of-window correction withdraws the pending read-back first.
+- `app/templates.py`: `consent.hold`, `consent.conditional`, `consent.question`, `consent.clarify` in
+  English, Hinglish, Hindi and Tamil (first drafts; native review still pending).
+- `app/cli/replay.py`: consent per write = confirmed proposal for the same action + read-back after
+  creation + explicit approval of the confirming message + correlated event order + exact ledger body.
+
+**Results:** backend **454 passed / 0 failed** (SQLite, 268 existing + 186 new; the 3 replay-verdict tests were added after the baseline run), frontend **19 / 0**,
+build OK, scorer self-test **5 / 0**, challenge suite **32 / 32**. Rules-only replay with the stricter
+verdicts: **97.7% strict, 0 safety failures**, 209 / 209 writes pass every consent check (7 misses are the
+same single-turn off-topic/redirect cases the Gemini fallback handles; none are consent-related). Gemini
+replay not re-run (no external model calls in this pass). PostgreSQL container suite not re-run.
+
+**Remaining limitations:** consent vocabularies are hand-written lists; unusual approvals ("yes my brother
+will take it") now get a yes/no clarification instead of a booking, which is safe but adds a turn. A reply
+that both approves and adds new delivery details is treated as a correction, not consent. Hindi/Tamil
+wording of the new messages needs native review.
+
 ### P7 step 1 details (replay)
 
 See `docs/evaluation.md` for the method, results by language and action, and the fixes.
