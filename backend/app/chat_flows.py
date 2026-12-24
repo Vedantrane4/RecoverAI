@@ -39,13 +39,15 @@ class TurnContext:
         self.lang = conv.language or "en"
         self.group = GROUP.get(event.reason_code, "schedule")
 
+    tone: str = "friendly"
+
     def say(self, kind: str, **params: Any) -> None:
         params.setdefault("brand", self.event.brand or "your store")
-        self.turn.replies.append((kind, render(kind, self.lang, **params)[1]))
+        self.turn.replies.append((kind, render(kind, self.lang, tone=self.tone, **params)[1]))
 
     def say_joined(self, *kinds: str, **params: Any) -> None:
         params.setdefault("brand", self.event.brand or "your store")
-        text = " ".join(render(k, self.lang, **params)[1] for k in kinds)
+        text = " ".join(render(k, self.lang, tone=self.tone, **params)[1] for k in kinds)
         self.turn.replies.append((kinds[0], text))
 
     @property
@@ -66,11 +68,24 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         return
     now = svc._clock.now()
     names = [str((event.protected_customer or {}).get("name") or ""), event.awb]
-    it, model_used = await classify(text_in, now, svc.model, protected_terms=names)
+    pending_now = await svc._latest_proposal(conv.id)
+    hint = {"failure_reason": event.reason_code,  # no personal data: reason code and what we last asked
+            "pending_question": f"read-back of {pending_now.action}" if pending_now is not None
+            and pending_now.status == "PENDING" else None}
+    it, model_used = await classify(text_in, now, svc.model, protected_terms=names, context=hint)
     if model_used:
-        await svc._timeline(conv, "bot", "model.consulted", {"intent": it.intent})
+        usage = getattr(svc.model, "last_usage", None) or {}
+        await svc._timeline(conv, "bot", "model.consulted",
+                            {"intent": it.intent, "input_tokens": usage.get("input_tokens", 0),
+                             "output_tokens": usage.get("output_tokens", 0)})
+        if hasattr(svc.model, "last_usage"):
+            svc.model.last_usage = None
     await svc._update_language(conv, it)
     ctx = TurnContext(svc, conv, event, turn)
+    async with svc._sm() as session:
+        from app.policies import brand_tone
+
+        ctx.tone = await brand_tone(session, conv.tenant_id, event.brand)
     latest = await svc._latest_proposal(conv.id)
 
     if it.intent == "stop":

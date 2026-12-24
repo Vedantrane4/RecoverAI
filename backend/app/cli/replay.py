@@ -126,6 +126,14 @@ async def replay(cases: list[dict[str, Any]], *, model: Any = None) -> tuple[lis
     finally:
         await http.aclose()
         await svc.engine.dispose()
+    from app.ops import OperatorView
+
+    cost = await svc.ops.cost(OperatorView("replay", "replay", "Replay", "admin", ["*"]),
+                              await svc.ops.cases(OperatorView("replay", "replay", "Replay", "admin", ["*"])))
+    print(f"cost: {json.dumps({k: cost[k] for k in ('model_calls', 'input_tokens', 'output_tokens', 'model_inr', 'recovery_actions', 'per_recovery_action_inr')})}",
+          file=sys.stderr)
+    m = svc.chat.model
+    print(f"model consulted for {len(getattr(m, 'prompts', [])) or getattr(m, 'calls', 0)} turns", file=sys.stderr)
     return predictions, diagnostics
 
 
@@ -224,11 +232,30 @@ def main(argv: list[str]) -> int:
     p.add_argument("--out", required=True)
     p.add_argument("--diagnostics")
     p.add_argument("--limit", type=int)
+    p.add_argument("--model", choices=["fake", "gemini"], default="fake",
+                   help="gemini reads MODEL_API_KEY from the environment or the git-ignored .env")
     args = p.parse_args(argv)
+    model = None
+    if args.model == "gemini":
+        import os
+        import re
+
+        from app.llm.gemini import GeminiModel
+
+        key = os.environ.get("MODEL_API_KEY")
+        env = Path(__file__).resolve().parents[3] / ".env"
+        if not key and env.exists():
+            for line in env.read_text(encoding="utf-8-sig").splitlines():
+                m = re.match(r"^MODEL_API_KEY=(.+)$", line.strip())
+                if m:
+                    key = m.group(1).strip()
+        if not key:
+            raise SystemExit("MODEL_API_KEY not configured")
+        model = GeminiModel(key, per_minute=12, per_day=450)
     cases = [json.loads(line) for line in open(args.cases, encoding="utf-8-sig") if line.strip()]
     if args.limit:
         cases = cases[:args.limit]
-    predictions, diagnostics = asyncio.run(replay(cases))
+    predictions, diagnostics = asyncio.run(replay(cases, model=model))
     with open(args.out, "w", encoding="utf8") as f:
         for row in predictions:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")

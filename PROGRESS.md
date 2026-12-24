@@ -7,7 +7,7 @@
 - [x] P4 • Resolve multilingual cases (gate passed in tests and live: address, prepaid, RTO, re-attempt)
 - [x] P5 • Handle silence and safety (gate passed; STOP verified live; reminder timers fake-clock only by design)
 - [x] P6 • Give the desk control (gate passed in tests and live through nginx with two browser sessions)
-- [ ] P7 • Evaluate and ship (in progress: replay benchmark done 97.7% strict; challenge suite, Gemini, cost, tone, deployment, voice, demo pending)
+- [ ] P7 • Evaluate and ship (all done except **deployment + live checks on the deployed URL: BLOCKED** on hosting choice; live voice call **SKIPPED by decision**: Twilio trial credit expired, $0 balance; needs a paid account, about $20)
 
 ## Evidence log
 
@@ -27,6 +27,39 @@ P5 | see git log (P5 commit) | `pytest -q` (SQLite); `docker compose exec api py
 P6 | see git log (P6 commit) | `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `alembic upgrade head` (0007); `npm test`; `npm run build`; `app.cli.operators add` ×2; `tools/ops_smoke.py` live through nginx; scorer; live-mode check; hygiene | Backend 241 passed / 0 failed on SQLite and 241 / 0 on PostgreSQL 16 (13 new P6 tests). Frontend 12 / 0 (4 new console tests), build OK. | Live, real sandbox data, two cookie jars: KPI "contacted" (19 of 19) → queue filtered by KPI + AWB → 1 case → browser 1 takeover 200; browser 2 takeover 409 showing the owner `operator:fatima`; customer message while owned → bot replies `[]`; human reply 200; browser 2 timeline `opening.sent, model.consulted, operator.takeover, customer.message_for_human, operator.message`; outbound senders `bot, bot, operator:fatima` (no bot message after the takeover); browser 2 SSE resumed from Last-Event-ID 94 received `operator.takeover, customer.message_for_human, operator.message`. **GATE PASS** | Tone is not configurable: one reviewed template set per language (cut, as the playbook allows for complex brand editing). Cost and delivered rescues show N/A: no cost inputs or delivery events. | P7 • replay benchmark, challenge suite, deployment. |
 
 P7 (step 1: replay) | see git log | `python -m app.cli.replay` (300 cases); `tools/score.py`; `tools/replay_report.py`; `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `npm test` | Replay: baseline action 84.3% / strict 48.7% / sequence 34.1% → **action 97.7% / strict 97.7% / sequence 96.9%, 0 explicit safety failures, 0 unreviewed**. Backend 246 passed / 0 failed on SQLite; 245 passed + 1 skipped (scorer not in the API image) on PostgreSQL. Frontend 12 / 0. | — (offline replay on the fake TMS) | 7 remaining misses (redirect 4, close_politely 2, opt_out 1), none with a write. Wording not human-reviewed. | Challenge suite, Gemini fallback, cost per rescue, tone, deployment. |
+
+P7 (steps 2–5, 8, 9) | see git log | `python tools/run_challenges.py`; `python -m app.cli.replay --model gemini`; `python -m app.cli.voice demo` (dry run) and `check`; `pytest -q` (SQLite); `docker compose exec api pytest -q` (PostgreSQL); `npm test`; `npm run build`; scorer | Challenge suite **32 / 32 rows pass** (62 tests). Replay with Gemini **99.3% strict / 0 safety failures** (two runs: 99.3%, 99.7%; 7 model calls each, one HTTP 503 per run handled by the fallback). Backend **267 passed / 0 failed on SQLite; 265 passed + 2 skipped on PostgreSQL** (the skips need repo files outside `backend/`; both run in CI). Frontend 12 / 0, build OK. Scorer 5 / 0. | Gemini free tier called for real (7 sanitised prompts per replay). Voice: dry run only. Twilio `check`: account Trial/active, but **0 owned numbers and 0 verified caller IDs**, so no call placed. | Deployment BLOCKED (hosting not chosen). Live voice call SKIPPED by decision: the Twilio trial credit expired (balance 0.0 USD, checked by API). The test phone was already used on another Twilio trial, so it cannot be verified here. A live call needs a paid Twilio account (about $20 upfront). Voice stays built and dry-run tested. | Deployment and live checks once hosting is chosen; optional: one consented test call if a paid Twilio account is added. |
+
+### P7 steps 2–9 details
+
+- **Challenge suite (step 2):** `tools/challenge_map.json` maps every CSV row to tests, `tools/run_challenges.py`
+  runs them and writes `docs/challenges.md`, and `test_every_challenge_row_maps_to_existing_tests` fails CI if a row
+  loses its test. New tests: row 13 (+3 weekday only after confirmation) and row 21 (explicit return = one RTO,
+  counted as resolved, not as a recovery).
+- **Gemini fallback (step 3):** `app/llm/gemini.py` (fixed host, key in a header, JSON-schema output, 12/min and
+  450/day local budget, 5 s timeout, any failure → rules). `app/intent.py` validates output again (extra fields
+  rejected, day_offset 0..3), and the model may also return `stop` / `abuse`. The "unrelated text → redirect" rule
+  now runs only after the model. Tests: `tests/test_gemini.py` with a mock transport (CI never calls Google).
+- **Cost per recovery (step 4):** real token counts from Gemini's `usageMetadata` are stored on the
+  `model.consulted` timeline event; `OpsService.cost` uses the paid list price ($0.30 / $2.50 per 1M), ₹85 per $
+  (assumption), channel ₹0. Hosting and desk labour stay "not provided" until set. Replay: ₹0.10 for 300
+  conversations, ₹0.0006 per recovery action. Cost per delivered rescue is N/A.
+- **Brand tone (step 5):** migration `0008_brand_tone`; formal variants of openings, reminder and polite closes
+  in four languages; outcome and safety text unchanged per brand (tested); tone picker in the policy editor.
+- **Voice bonus (step 8):** `app/voice.py` and a `voice_call` job between the reminder and the handoff. It calls
+  only `VOICE_TEST_TO_NUMBER`, once per shipment, re-checks STOP / owner / reply at dial time, has a daily budget,
+  and its TwiML contains the brand and the last 4 AWB digits only. Tests: `tests/test_voice.py` (mock Twilio).
+- **Walkthrough (step 9):** `docs/walkthrough.md` covers the demo script with labelled evidence, the
+  wrong-reschedule role-play, the trade-offs and the week-1 measures.
+- **Test isolation fix:** `conftest.py` now also clears `TWILIO_*`, `VOICE_*`, `MODEL_*`, `COST_*` and
+  `OPERATOR_*`, because the API container receives the real `.env` values. That made one voice-config test pass
+  validation it should have failed.
+- **UI polish:** `frontend/src/{index.css,Chat.tsx,Console.tsx,Rider.tsx}`, `frontend/index.html`. AccioJob-inspired
+  theme (navy, indigo-violet, orange accent) as CSS theme variables; no web fonts or third-party requests. Animated
+  delivery rider (inline SVG) in the customer chat driven only by the server state: it reaches the house only when
+  the conversation is `VERIFIED`, and is hidden after STOP. Looping rider on the console sign-in page. Reduced motion
+  respected. No behaviour change. Frontend **13 passed / 0 failed** (new rider-state test), build OK; challenge
+  suite re-run **32 / 32**.
 
 ### P7 step 1 details (replay)
 

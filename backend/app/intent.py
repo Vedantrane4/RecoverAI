@@ -23,7 +23,7 @@ from app.nlu import ADDRESS_WORDS, Interpretation, interpret
 class ModelIntent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: Literal["reattempt", "confirm", "deny", "prepaid", "rto_request", "not_mine", "want_delivery",
-                    "no_promise", "offtopic", "unknown"]
+                    "no_promise", "offtopic", "abuse", "stop", "unknown"]
     language: Literal["en", "hinglish", "hi", "ta"] | None = None
     day_offset: int | None = Field(default=None, ge=0, le=3)
     slot: Literal["morning", "afternoon", "evening"] | None = None
@@ -47,7 +47,8 @@ def sanitise(text: str, protected_terms: list[str]) -> str | None:
 
 
 async def classify(text: str, now: datetime, model: IntentModel | None, *,
-                   protected_terms: list[str] | None = None, timeout: float = 5.0) -> tuple[Interpretation, bool]:
+                   protected_terms: list[str] | None = None, timeout: float = 5.0,
+                   context: dict[str, Any] | None = None) -> tuple[Interpretation, bool]:
     """Return (interpretation, model_consulted)."""
     it = interpret(text, now)
     if it.intent != "other":
@@ -58,7 +59,8 @@ async def classify(text: str, now: datetime, model: IntentModel | None, *,
     if safe is None:
         return _fallback(it), False
     try:
-        raw: Any = await asyncio.wait_for(model.classify(safe, {}), timeout)
+        hint = dict(context or {}, weekday_today=to_ist(now).strftime("%A"))
+        raw: Any = await asyncio.wait_for(model.classify(safe, hint), timeout)
         suggestion = ModelIntent.model_validate(raw)
     except (asyncio.TimeoutError, ValidationError, Exception):  # noqa: BLE001 - any failure falls back to rules
         return _fallback(it), True

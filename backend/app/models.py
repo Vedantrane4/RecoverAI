@@ -96,6 +96,7 @@ class BrandPolicy(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     allowed_actions: Mapped[list[str]] = mapped_column(JSON)
     enabled_languages: Mapped[list[str]] = mapped_column(JSON)
+    tone: Mapped[str] = mapped_column(String(16), default="friendly", server_default="friendly")
     support_contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

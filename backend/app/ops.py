@@ -87,7 +87,9 @@ class OperatorView:
 
 
 class OpsService:
-    def __init__(self, sessionmaker: async_sessionmaker, clock: Clock, safety: SafetyService, client_for_tenant) -> None:
+    def __init__(self, sessionmaker: async_sessionmaker, clock: Clock, safety: SafetyService, client_for_tenant,
+                 settings: Any = None) -> None:
+        self._settings = settings
         self._sm = sessionmaker
         self._clock = clock
         self._safety = safety
@@ -188,8 +190,55 @@ class OpsService:
     async def overview(self, op: OperatorView) -> dict[str, Any]:
         now = self._clock.now()
         cases = await self.cases(op)
-        return {"generated_at": now.isoformat(), **metrics(cases, now),
-                "breakdown": {key: breakdown(cases, key) for key in ("language", "brand", "reason")}}
+        out = {"generated_at": now.isoformat(), **metrics(cases, now),
+               "breakdown": {key: breakdown(cases, key) for key in ("language", "brand", "reason")}}
+        cost = await self.cost(op, cases)
+        out["cost"] = cost
+        out["cards"]["cost_per_recovery"] = {
+            "value": cost["per_recovery_action_inr"], "label": "Cost per recovery action (₹, booked, not delivered)",
+            "note": cost["note"]}
+        out["cards"]["cost_per_rescue"] = {"value": None, "label": "Cost per delivered rescue (₹)",
+                                           "note": "Unavailable: the TMS feed has no final delivery events yet."}
+        return out
+
+    async def cost(self, op: OperatorView, cases: list[dict[str, Any]]) -> dict[str, Any]:
+        """Total cost from recorded usage and stated unit costs. Unknown inputs stay unknown (not zero)."""
+        s = self._settings
+        async with self._sm() as session:
+            events = (await session.execute(select(TimelineEvent).where(
+                TimelineEvent.event_type.in_(("model.consulted", "handoff.requested", "operator.takeover")),
+                *self._scope(op, TimelineEvent.tenant_id)))).scalars().all()
+        calls = [e for e in events if e.event_type == "model.consulted"]
+        tin = sum(int((e.data or {}).get("input_tokens") or 0) for e in calls)
+        tout = sum(int((e.data or {}).get("output_tokens") or 0) for e in calls)
+        handoffs = len({e.conversation_id for e in events if e.event_type != "model.consulted"})
+        contacted = sum(bool(c["contacted_at"]) for c in cases)
+        recoveries = sum(bool(c["recovery"]) for c in cases)
+        model_inr = (tin * s.cost_model_usd_per_1m_input + tout * s.cost_model_usd_per_1m_output) / 1e6 * s.cost_usd_inr
+        channel_inr = contacted * s.cost_channel_inr_per_conversation
+        days = 0.0
+        stamps = [datetime.fromisoformat(c["contacted_at"]) for c in cases if c["contacted_at"]]
+        if stamps:
+            days = max(1.0, (max(stamps) - min(stamps)).total_seconds() / 86400 + 1)
+        infra_inr = None if s.cost_infra_inr_per_month is None else s.cost_infra_inr_per_month * days / 30
+        labour_inr = None if s.cost_labour_inr_per_handoff is None else handoffs * s.cost_labour_inr_per_handoff
+        known = model_inr + channel_inr + (infra_inr or 0) + (labour_inr or 0)
+        missing = [name for name, v in (("hosting", infra_inr), ("desk labour", labour_inr)) if v is None]
+        return {
+            "model_calls": len(calls), "input_tokens": tin, "output_tokens": tout,
+            "model_inr": round(model_inr, 4), "channel_inr": round(channel_inr, 2),
+            "infra_inr": None if infra_inr is None else round(infra_inr, 2),
+            "labour_inr": None if labour_inr is None else round(labour_inr, 2), "handoffs": handoffs,
+            "total_known_inr": round(known, 4), "recovery_actions": recoveries,
+            "per_recovery_action_inr": round(known / recoveries, 4) if recoveries else None,
+            "assumptions": {"model_price_usd_per_1m": [s.cost_model_usd_per_1m_input, s.cost_model_usd_per_1m_output],
+                            "usd_inr": s.cost_usd_inr, "channel_inr_per_conversation": s.cost_channel_inr_per_conversation,
+                            "infra_inr_per_month": s.cost_infra_inr_per_month,
+                            "labour_inr_per_handoff": s.cost_labour_inr_per_handoff},
+            "note": ("Model cost from recorded token counts at the paid list price (the free tier costs ₹0). "
+                     + (f"Not yet included: {', '.join(missing)} (set COST_INFRA_INR_PER_MONTH / "
+                        "COST_LABOUR_INR_PER_HANDOFF)." if missing else "All cost inputs provided.")),
+        }
 
     # ---- conversation -------------------------------------------------------------------
     async def _conv(self, op: OperatorView, conversation_id: str) -> Conversation:
@@ -258,7 +307,7 @@ class OpsService:
                 raise OpsError(409, "already_owned", "Another person owns this conversation.", owner=owner)
             # Pause automation: pending nudges stop; dispatched operations keep reconciling in the ledger.
             await session.execute(update(Job).where(Job.conversation_id == conv.id, Job.status == "PENDING",
-                                                    Job.job_type.in_(("reminder", "handoff")))
+                                                    Job.job_type.in_(("reminder", "handoff", "voice_call")))
                                   .values(status="CANCELLED", result="human_takeover", finished_at=now))
             await session.execute(update(Proposal).where(Proposal.conversation_id == conv.id,
                                                          Proposal.status == "PENDING").values(status="SUPERSEDED"))
@@ -335,6 +384,7 @@ class OpsService:
                         "version": p.version if p else 0,
                         "allowed_actions": sorted(p.allowed_actions) if p else POLICY_ACTIONS,
                         "enabled_languages": p.enabled_languages if p else LANGS,
+                        "tone": p.tone if p else "friendly", "tones": ["friendly", "formal"],
                         "support_contact": p.support_contact if p else None,
                         "locked": ["STOP / opt-out", "explicit consent", "date window and Sundays", "PIN serviceability",
                                    "no refunds, discounts or free delivery"]})
@@ -351,6 +401,9 @@ class OpsService:
             raise OpsError(422, "bad_actions", f"Allowed actions must be a subset of {POLICY_ACTIONS}.")
         if not isinstance(langs, list) or not langs or any(lang not in LANGS for lang in langs):
             raise OpsError(422, "bad_languages", f"Enabled languages must be a non-empty subset of {LANGS}.")
+        tone = body.get("tone", "friendly")
+        if tone not in ("friendly", "formal"):
+            raise OpsError(422, "bad_tone", "Tone must be friendly or formal.")
         contact = body.get("support_contact")
         if contact is not None and (not isinstance(contact, str) or len(contact) > 120):
             raise OpsError(422, "bad_contact", "Support contact must be text up to 120 characters.")
@@ -364,11 +417,13 @@ class OpsService:
                 session.add(p)
             p.version = (p.version or 0) + 1
             p.allowed_actions, p.enabled_languages, p.support_contact = sorted(set(actions)), list(dict.fromkeys(langs)), contact
+            p.tone = tone
             p.updated_at = now
             session.add(TimelineEvent(tenant_id=tenant_id, conversation_id=None, actor=op.actor,
                                       event_type="policy.updated", data={"brand": brand, "version": p.version,
                                                                          "allowed_actions": p.allowed_actions,
-                                                                         "enabled_languages": p.enabled_languages},
+                                                                         "enabled_languages": p.enabled_languages,
+                                                                         "tone": p.tone},
                                       created_at=now))
             version = p.version
         return {"brand": brand, "version": version}

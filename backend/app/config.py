@@ -48,8 +48,43 @@ class Settings(BaseSettings):
     handoff_minutes: float = Field(default=60.0, gt=0, le=2880)
     web_session_hours: float = Field(default=24.0, gt=0, le=168)
 
-    model_provider: Literal["fake", "openai", "anthropic", "bedrock"] = "fake"
+    model_provider: Literal["fake", "gemini"] = "fake"
     model_api_key: SecretStr | None = None
+    model_name: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9.\-]{3,64}$")
+    model_per_minute: int = Field(default=12, ge=1, le=1000)
+    model_per_day: int = Field(default=450, ge=1, le=100000)
+
+    # Unit-cost inputs for the cost-per-rescue metric. Model prices are the Gemini 3.5 Flash-Lite paid list
+    # price; everything else is an assumption or unknown until operations and finance confirm it.
+    cost_model_usd_per_1m_input: float = Field(default=0.30, ge=0)
+    cost_model_usd_per_1m_output: float = Field(default=2.50, ge=0)
+    cost_usd_inr: float = Field(default=85.0, gt=0)
+    cost_channel_inr_per_conversation: float = Field(default=0.0, ge=0)
+    cost_infra_inr_per_month: float | None = Field(default=None, ge=0)
+    cost_labour_inr_per_handoff: float | None = Field(default=None, ge=0)
+
+    # Bonus voice call (off by default). Calls only VOICE_TEST_TO_NUMBER, never a customer.
+    voice_enabled: bool = False
+    twilio_account_sid: str | None = Field(default=None, pattern=r"^AC[0-9a-f]{32}$")
+    twilio_auth_token: SecretStr | None = None
+    twilio_from_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
+    voice_test_to_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
+    voice_after_minutes: float = Field(default=40.0, gt=0, le=1440)
+    voice_max_calls_per_day: int = Field(default=5, ge=1, le=100)
+
+    @field_validator("twilio_account_sid", "twilio_from_number", "voice_test_to_number", "twilio_auth_token",
+                     mode="before")
+    @classmethod
+    def _blank_voice_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _voice_requirements(self) -> "Settings":
+        if self.voice_enabled and not (self.twilio_account_sid and self.twilio_auth_token and self.twilio_from_number
+                                       and self.voice_test_to_number):
+            raise ValueError("VOICE_ENABLED needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER "
+                             "and VOICE_TEST_TO_NUMBER")
+        return self
 
     session_secret: SecretStr | None = None
     allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)

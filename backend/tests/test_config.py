@@ -94,7 +94,7 @@ def test_wildcard_origin_rejected() -> None:
 
 def test_model_key_required_for_real_provider() -> None:
     with pytest.raises(ValidationError, match="MODEL_API_KEY"):
-        Settings(model_provider="openai")
+        Settings(model_provider="gemini")
 
 
 def test_error_description_never_echoes_secret_values() -> None:

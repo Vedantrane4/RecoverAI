@@ -74,9 +74,20 @@ class Services:
             self.sessionmaker, self.clock, self.tms_client, secret=secret or FAKE_MODE_DEV_SECRET,
             worker_id=self.worker_id, reminder_after=timedelta(minutes=self.settings.reminder_minutes),
             handoff_after=timedelta(minutes=self.settings.handoff_minutes), data_source=self.data_source,
-            turn_lock=self.chat._turn_lock)
+            turn_lock=self.chat._turn_lock, dialer=self._dialer(),
+            voice_after=timedelta(minutes=self.settings.voice_after_minutes))
         self.chat.safety = self.safety
-        self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client)
+        self.ops = OpsService(self.sessionmaker, self.clock, self.safety, self.tms_client, settings=self.settings)
+
+    def _dialer(self):
+        s = self.settings
+        if not s.voice_enabled:
+            return None
+        from app.voice import VoiceDialer
+
+        return VoiceDialer(account_sid=s.twilio_account_sid, auth_token=s.twilio_auth_token.get_secret_value(),
+                           from_number=s.twilio_from_number, test_to_number=s.voice_test_to_number,
+                           max_per_day=s.voice_max_calls_per_day)
 
     @property
     def data_source(self) -> str:
@@ -124,9 +135,13 @@ def build_services(
         tms_transport = (FakeTMS(clock=clock).transport if settings.tms_provider == "fake"
                          else httpx.AsyncHTTPTransport(retries=0))  # http and fake_http use real HTTP
     if model is None:
-        if settings.model_provider != "fake":
-            raise RuntimeError(f"model provider {settings.model_provider!r} is not implemented yet")
-        model = FakeModel()
+        if settings.model_provider == "gemini":
+            from app.llm.gemini import GeminiModel
+
+            model = GeminiModel(settings.model_api_key.get_secret_value(), model=settings.model_name,
+                                per_minute=settings.model_per_minute, per_day=settings.model_per_day)
+        else:
+            model = FakeModel()
     engine = engine or make_engine(settings.database_url)
     return Services(
         settings=settings, clock=clock or SystemClock(), tms_transport=tms_transport, model=model,
