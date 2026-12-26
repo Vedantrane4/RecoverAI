@@ -153,7 +153,7 @@ class Settings(BaseSettings):
         problems: list[str] = []
         if self.tms_provider != "http":
             problems.append("TMS_PROVIDER must be http in live mode")
-        if not self.database_url.startswith("postgresql"):
+        if not self.database_url.startswith(("postgresql", "postgres://")):
             problems.append("DATABASE_URL must be a PostgreSQL URL in live mode")
         secret = self.session_secret.get_secret_value() if self.session_secret else ""
         if len(secret) < MIN_SECRET_LENGTH:

@@ -1,0 +1,38 @@
+# Render Blueprint: one free web service (nginx + API + worker in one container) in Singapore.
+# The database is external (Neon free Postgres). Secrets marked sync: false are typed into the Render
+# dashboard by the owner; they are never stored in this repository.
+services:
+  - type: web
+    name: recoverai
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_MODE
+        value: live
+      - key: TMS_PROVIDER
+        value: http
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: ENABLE_EVAL_ENDPOINTS
+        value: "true"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: POLL_INTERVAL_SECONDS
+        value: "300"
+      # Also encrypts evaluator TMS keys at rest: generated once by Render and kept across deploys.
+      - key: SESSION_SECRET
+        generateValue: true
+      # Neon connection string, pasted in the dashboard (postgresql://...?sslmode=require is accepted as is).
+      - key: DATABASE_URL
+        sync: false
+      # Optional: rules-only by default. Set MODEL_PROVIDER=gemini and MODEL_API_KEY to enable the fallback.
+      - key: MODEL_PROVIDER
+        value: fake
+      - key: MODEL_API_KEY
+        sync: false

@@ -1,0 +1,18 @@
+# Build context for the single-container image (root Dockerfile). Never send secrets or local data.
+.git
+.github
+.env
+.env.*
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/*.db
+**/*.sqlite*
+**/.pytest_cache
+private
+.agents
+.worktrees
+pgdata
+*.jsonl
