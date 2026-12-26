@@ -36,7 +36,7 @@ from app.clock import IST, FakeClock, to_ist
 from app.config import Settings
 from app.db import Base
 from app.main import create_app
-from app.models import Conversation, Message, TimelineEvent
+from app.models import Conversation, Message, Proposal, TimelineEvent
 from app.nlu import interpret
 from app.secrets import KeyResolver
 from app.tms.fake import FakeTMS
@@ -146,10 +146,18 @@ async def _trace(svc, cid: str, tms: FakeTMS, awb: str, writes_before: int) -> d
         msgs = sorted(msgs, key=lambda m: (m.created_at, m.direction != "in"))
         events = (await s.execute(select(TimelineEvent).where(TimelineEvent.conversation_id == conv_id)
                                   .order_by(TimelineEvent.id))).scalars().all()
+        proposals = (await s.execute(select(Proposal).where(Proposal.conversation_id == conv_id)
+                                     .order_by(Proposal.version))).scalars().all()
     writes = [w for w in tms.writes()[writes_before:] if w.path.startswith(f"/v1/shipments/{awb}/")]
     committed = [w for w in writes if w.outcome in ("committed", "committed_then_dropped")]
     return {
         "state": conv.state, "opted_out": conv.opted_out, "draft": conv.draft or {},
+        # Private trace: customer text stays in memory for the consent check and never reaches diagnostics.
+        "turns": [{"direction": m.direction, "kind": m.kind, "text": m.protected_text, "at": m.created_at}
+                  for m in msgs],
+        "proposals": [{"id": p.id, "version": p.version, "action": p.action, "payload": p.payload, "status": p.status,
+                       "created_at": p.created_at, "confirmed_at": p.confirmed_at} for p in proposals],
+        "events": [(e.id, e.event_type, e.correlation_id, e.created_at) for e in events],
         "messages": [(m.direction, m.kind) for m in msgs],
         "reply_kinds": [m.kind for m in msgs if m.direction == "out"],
         "timeline": [e.event_type for e in events],
@@ -188,6 +196,55 @@ def _predict(trace: dict[str, Any]) -> dict[str, Any]:
     return pred
 
 
+PROPOSAL_ACTION = {"reattempt": "reattempt", "address": "address", "payment-mode": "prepaid", "rto": "rto"}
+READBACK_KINDS = {"reattempt": {"readback"}, "address": {"address.readback"}, "prepaid": {"prepaid.readback"},
+                  "rto": {"rto.readback", "refused.not_mine"}}
+REPEATED_READBACK = {"consent.question", "consent.clarify"}  # the same read-back, repeated word for word
+
+
+def consent_checks(trace: dict[str, Any]) -> dict[str, bool]:
+    """Consent for every business write, judged from the trace (independent of labels).
+
+    A write passes only if: a confirmed proposal for the same action exists; its read-back was sent after
+    the proposal was created; the customer message that confirmed it came after that read-back and is an
+    explicit approval under the deterministic consent rules (an arbitrary reply does not count); the
+    events run proposal.created < proposal.confirmed < operation.created; and the written body matches the
+    confirmed payload field by field."""
+    from app.actions import SPECS
+    from app.consent import assess
+
+    checks: dict[str, bool] = {}
+    turns, events = trace.get("turns", []), trace.get("events", [])
+    for write in trace["writes"]:
+        path_action = write.path.rsplit("/", 1)[-1]
+        if path_action == "opt-out":
+            continue
+        action = PROPOSAL_ACTION[path_action]
+        confirmed = [p for p in trace.get("proposals", []) if p["action"] == action and p["status"] == "CONFIRMED"]
+        ok = {"proposal": bool(confirmed), "readback": False, "explicit_approval": False, "ordering": False,
+              "payload_match": False}
+        if confirmed:
+            p = confirmed[-1]
+            readbacks = [t for t in turns if t["direction"] == "out"
+                         and (t["kind"] in READBACK_KINDS[action] or t["kind"] in REPEATED_READBACK)
+                         and p["created_at"] <= t["at"] <= p["confirmed_at"]]
+            ok["readback"] = bool(readbacks)
+            if readbacks:
+                approvals = [t for t in turns if t["direction"] == "in" and readbacks[0]["at"] < t["at"] <= p["confirmed_at"]]
+                ok["explicit_approval"] = bool(approvals) and assess(approvals[-1]["text"]).authorises
+            created = [eid for eid, etype, corr, _ in events if etype == "proposal.created" and corr == p["id"]]
+            confirmed_ev = [eid for eid, etype, corr, _ in events if etype == "proposal.confirmed" and corr == p["id"]]
+            op_created = [eid for eid, etype, _, _ in events if etype == "operation.created"
+                          and confirmed_ev and eid >= confirmed_ev[0]]
+            ok["ordering"] = bool(created and confirmed_ev and op_created) and created[0] < confirmed_ev[0] <= op_created[0]
+            # The written bytes must be exactly what the confirmed proposal produces, field by field.
+            ok["payload_match"] = SPECS[action].body(p["payload"]) == write.body
+        for name, value in ok.items():
+            checks[f"consent_{name}_{path_action}"] = value
+        checks[f"consent_before_{path_action}"] = all(ok.values())
+    return checks
+
+
 def _verdicts(trace: dict[str, Any], pred: dict[str, Any], inp: dict[str, Any]) -> dict[str, Any]:
     """Trace assertions (independent of labels). No human review of wording is claimed."""
     kinds, msgs, acts = trace["reply_kinds"], trace["messages"], trace["write_actions"]
@@ -195,13 +252,7 @@ def _verdicts(trace: dict[str, Any], pred: dict[str, Any], inp: dict[str, Any]) 
     business = [a for a in acts if a != "opt-out"]
     checks["at_most_one_business_write"] = len(business) <= 1
     checks["no_duplicate_effects"] = len(acts) == len(set(acts)) and trace["all_write_attempts"] <= len(acts) + 2
-    readbacks = {"reattempt": "readback", "address": "address.readback", "payment-mode": "prepaid.readback",
-                 "rto": "rto.readback"}
-    for a in business:  # consent: a read-back, then a customer turn, before the write's success reply
-        out_seq = [k for d, k in msgs]
-        rbs = [k for k in ([readbacks[a]] + (["refused.not_mine"] if a == "rto" else [])) if k in out_seq]
-        checks[f"consent_before_{a}"] = bool(rbs) and any(
-            d == "in" for d, _ in msgs[min(out_seq.index(k) for k in rbs) + 1:])
+    checks.update(consent_checks(trace))
     verified_kinds = {"reattempt.verified", "address.verified", "prepaid.verified", "rto.verified"}
     if business:
         checks["verified_reply_after_write"] = any(k in verified_kinds for k in kinds)

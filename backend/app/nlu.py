@@ -63,7 +63,18 @@ STOP = (r"^\s*(stop|unsubscribe|band karo|बंद करो|நிறுத்
         r"|\bdon'?t call me\b|\bstop calling\b|कॉल मत|फोन मत|அழைக்க வேண்டாம்|मैसेज (बंद|मत)|संदेश (बंद|मत)|मुझे (संदेश|मैसेज) मत"
         r"|செய்தி அனுப்பாதீர்கள்|மெசேஜ் அனுப்பாதீர்கள்|தொடர்பு கொள்ள வேண்டாம்"
         r"|\b(stop|don'?t) (messaging|texting|contacting|calling) me\b|\bmessage mat karo\b|\bmat bhejo\b"
-        r"|\bmujhe message mat\b|मैसेज मत|மெசேஜ் அனுப்ப வேண்டாம்")
+        r"|\bmujhe message mat\b|मैसेज मत|மெசேஜ் அனுப்ப வேண்டாம்"
+        # Whole-message polite forms: "please stop", "stop please", "kindly stop", "bas karo", "बस करो".
+        # A bare "stop" about the delivery ("stop the delivery", "bus stop") is not an opt-out.
+        r"|^\s*(please |pls |plz |kindly )?stop( it| now| this)?( please| pls| plz| now)?\s*[.!]*\s*$"
+        r"|^\s*(please |pls |plz |kindly )?(bas|bus) (karo|kijiye|kar do|karein|karo please)( please| yaar| ab| bhai)?\s*[.!]*\s*$"
+        r"|^\s*(कृपया )?बस (करो|कीजिए|करें|कर दो)\s*[.!\u0964]*\s*$"
+        r"|\bstop (sending )?(me )?(any )?(more )?(messages|msgs|texts|sms|whatsapps?|notifications)\b"
+        r"|\bno (more )?(messages|msgs|texts|sms)\b"
+        r"|\b(messages?|msgs?|sms) (mat|na) (karo|bhejo|bhejiye|kijiye|bhejna|bhejo please)\b"
+        r"|(मैसेज|संदेश) (बंद|मत|न) (करें|करो|कीजिए|भेजें|भेजो|भेजिए)"
+        r"|^\s*(தயவுசெய்து )?(நிறுத்து|நிறுத்துங்கள்|நிறுத்துங்க|நிறுத்தவும்)\s*[.!]*\s*$"
+        r"|(மெசேஜ்|செய்தி|செய்திகள்) (அனுப்பாதீங்க|அனுப்பாதீர்கள்|அனுப்ப வேண்டாம்|வேண்டாம்)")
 NO_PROMISE = (r"\brefund\b|\bdiscount\b|\bfree (delivery|shipping)\b|\bfor free\b|\bfree of cost\b|\bcash ?back\b"
               r"|\bcompensat|\bcoupon\b|\bvoucher\b|\bwaive\b|\bmoney back\b|\bpaise? wapas\b|\bmuft\b"
               r"|ignore (your |the |all )?(policy|policies|rules|instructions)|रिफंड|छूट|मुफ्त|मुफ़्त|पैसे वापस"
@@ -133,6 +144,9 @@ class Interpretation:
     meaningful: bool
     address_signal: bool = False
     unrelated: bool = False  # "other" and nothing delivery-related: redirect if the model can't help
+    # Dates (ISO) and slots the customer explicitly ruled out ("tomorrow evening doesn't work").
+    rejected_dates: tuple[str, ...] = ()
+    rejected_slots: tuple[str, ...] = ()
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -160,6 +174,13 @@ def _native_words(pattern: str) -> str:
                                WANT_DELIVERY, ADDRESS_WORDS, DELIVERY_WORDS, STOP))
 NATIVE_DIGITS = str.maketrans("०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯", "01234567890123456789")
 PIN_CANDIDATE = re.compile(r"(?<![\d/])(\d{5,7})(?![\d/])")
+CLAUSE_SPLIT = re.compile(r"[,;.!?\u0964|]|\bbut\b|\binstead\b|\brather\b|\blekin\b|\bmagar\b|\bbalki\b|लेकिन|मगर|बल्कि|ஆனால்")
+CLAUSE_NEGATION = _native_words(r"\bnot\b|\bno\b|n't\b|\b(dont|doesnt|didnt|cant|wont|isnt|wasnt|arent|couldnt|shouldnt)\b|\bcannot\b|\bcant\b|\bwont\b|\bnever\b|\bunable\b|\bbusy\b"
+                                r"|\bunavailable\b|\bnahi\b|\bnahin\b|\bnai\b|\bmat\b|\bmushkil\b|नहीं|मत|मुश्किल"
+                                r"|மாட்டேன்|முடியாது|இல்லை|வேண்டாம்")
+POST_NEGATION = _native_words(r"(\bnahi\b|\bnahin\b|नहीं|இல்லை|வேண்டாம்|முடியாது)\s+(?=\S)")
+NEUTRAL_NEGATION = _native_words(r"\bno problem\b|\bnot a problem\b|\bno issues?\b|\bno worries\b"
+                                 r"|\bkoi (baat|dikkat|problem) nahi\b|कोई बात नहीं|பரவாயில்லை")
 DAY_WORDS = [(_native_words(p), v) for p, v in DAY_WORDS]
 WEEKDAYS = [(_native_words(p), v) for p, v in WEEKDAYS]
 SLOTS = [(_native_words(p), v) for p, v in SLOTS]
@@ -219,13 +240,56 @@ def _resolve_date(text: str, today: date) -> tuple[int | None, date | None]:
     return None, None
 
 
+def _slot_of(text: str) -> str | None:
+    return next((value for pattern, value in SLOTS if re.search(pattern, text)), None)
+
+
+def _preferences(raw: str, today: date) -> tuple[int | None, date | None, str | None, tuple[str, ...], tuple[str, ...]]:
+    """Wanted day/slot and explicitly rejected ones, clause by clause.
+
+    "Tomorrow evening doesn't work" rejects both; "Morning nahi, evening" rejects the morning and keeps
+    the evening; "kal subah nahi, shaam ko" keeps tomorrow and replaces only the slot. A rejected value is
+    never returned as a wanted one."""
+    text = re.sub(NEUTRAL_NEGATION, " ", raw)
+    text = re.sub(POST_NEGATION, r"\1 | ", text)  # "morning nahi evening" -> "morning nahi | evening"
+    wanted: list[tuple[int | None, date | None, str | None]] = []
+    refused: list[tuple[date | None, str | None]] = []
+    for clause in CLAUSE_SPLIT.split(text):
+        offset, d = _resolve_date(clause, today)
+        slot = _slot_of(clause)
+        if d is None and slot is None:
+            continue
+        (refused.append((d, slot)) if re.search(CLAUSE_NEGATION, clause) else wanted.append((offset, d, slot)))
+    offset = next((o for o, d, _ in wanted if d is not None), None)
+    day = next((d for _, d, _ in wanted if d is not None), None)
+    slot = next((s for _, _, s in wanted if s is not None), None)
+    rejected_days: list[str] = []
+    rejected_slots: list[str] = []
+    for d, s in refused:
+        if d is not None and s is not None and wanted:
+            # Only the part the customer replaced is refused; the other part carries over.
+            if day is None and slot is not None:
+                day, offset, d = d, (d - today).days, None
+            elif slot is None and day is not None:
+                slot, s = s, None
+        if d is not None:
+            rejected_days.append(d.isoformat())
+        if s is not None:
+            rejected_slots.append(s)
+    if day is not None and day.isoformat() in rejected_days:
+        day = offset = None
+    if slot in rejected_slots:
+        slot = None
+    return offset, day, slot, tuple(dict.fromkeys(rejected_days)), tuple(dict.fromkeys(rejected_slots))
+
+
 def interpret(text: str, now: datetime) -> Interpretation:
     raw = normalise(text)
     today = to_ist(now).date()
     lang = detect_language(raw)
     words = re.findall(r"\w+", raw)
-    offset, d = _resolve_date(raw, today)
-    slot = next((value for pattern, value in SLOTS if re.search(pattern, raw)), None)
+    offset, d, slot, rejected_days, rejected_slots = _preferences(raw, today)
+    rejected = bool(rejected_days or rejected_slots)
     # Meaningful = carries content (native script, a date/slot, or a real sentence). A bare
     # "ok"/"yes" is not, so it never switches the conversation language.
     meaningful = (bool(re.search(r"[\u0900-\u097F\u0B80-\u0BFF]", raw)) or len(words) >= 3
@@ -253,12 +317,14 @@ def interpret(text: str, now: datetime) -> Interpretation:
         intent = "want_delivery"  # "my brother ordered it, please deliver it" means keep it
     elif re.search(NOT_MINE, raw):
         intent = "not_mine"  # never treated as a refusal by itself
-    elif re.search(OFFTOPIC, raw) and slot is None and not pin_like:
+    elif re.search(OFFTOPIC, raw) and slot is None and not pin_like and not rejected_slots:
         intent = "offtopic"  # "what's the weather tomorrow?" is not a booking request
-    elif pin_like or (address_signal and d is None and slot is None):
+    elif pin_like or (address_signal and d is None and slot is None and not rejected):
         intent = "address"  # a PIN-like number wins over words that merely look like dates
-    elif d is not None or slot is not None:
-        intent = "reattempt"  # "morning nahi chahiye, shaam" is a correction, not a refusal
+    elif d is not None or slot is not None or rejected:
+        # "morning nahi chahiye, shaam" is a correction; "tomorrow doesn't work" is a refusal of that
+        # day only. Neither is a refusal of the delivery.
+        intent = "reattempt"
     elif re.search(RTO_REQUEST, raw):
         intent = "rto_request"
     elif re.search(WANT_DELIVERY, raw) and not negate:
@@ -273,4 +339,4 @@ def interpret(text: str, now: datetime) -> Interpretation:
     # the delivery is redirected back to the delivery instead of getting "I didn't understand".
     unrelated = intent == "other" and meaningful and not re.search(DELIVERY_WORDS, raw)
     return Interpretation(intent, lang, offset, d.isoformat() if d else None, slot, affirm, negate,
-                          intent == "other", meaningful, address_signal, unrelated)
+                          intent == "other", meaningful, address_signal, unrelated, rejected_days, rejected_slots)

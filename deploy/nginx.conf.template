@@ -1,0 +1,38 @@
+# Single origin inside one container: static UI plus /api proxied to uvicorn on 127.0.0.1:8000.
+# Same headers and SSE settings as frontend/nginx.conf (docker-compose). ${PORT} is set by the host.
+pid /tmp/nginx/nginx.pid;
+worker_processes 1;
+error_log /dev/stderr warn;
+events { worker_connections 256; }
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    client_body_temp_path /tmp/nginx/client;
+    proxy_temp_path /tmp/nginx/proxy;
+    fastcgi_temp_path /tmp/nginx/fastcgi;
+    uwsgi_temp_path /tmp/nginx/uwsgi;
+    scgi_temp_path /tmp/nginx/scgi;
+    sendfile on;
+    access_log off;
+    server_tokens off;
+    client_max_body_size 64k;
+    server {
+        listen ${PORT};
+        root /srv/web;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header X-Frame-Options DENY always;
+        location /api/ {
+            proxy_pass http://127.0.0.1:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            # SSE needs unbuffered responses. Evaluator turns can wait on TMS retries and reconciliation.
+            proxy_buffering off;
+            proxy_read_timeout 120s;
+        }
+        location / {
+            try_files $uri /index.html;
+        }
+    }
+}

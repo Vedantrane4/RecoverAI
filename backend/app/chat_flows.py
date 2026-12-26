@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 
 from app.actions import format_address
 from app.address import parse_address
+from app.consent import Consent, assess
 from app.intent import classify
 from app.models import Conversation, NdrEvent, Operation, Proposal
 from app.operations import GuardError
@@ -119,10 +120,24 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         ctx.say_joined("sensitive.warn", _question(ctx, latest))
         return
     if it.intent == "offtopic":
+        if latest is not None and latest.status == "PENDING":
+            # "Don't do it" has no delivery words, but it is still an answer to the read-back.
+            verdict = assess(text_in)
+            if verdict.verdict in ("deny", "hold", "uncertain", "conditional"):
+                await _consent_turn(ctx, latest, verdict)
+                return
         ctx.say_joined("redirect", _question(ctx, latest))
         return
 
     pending = latest if latest is not None and latest.status == "PENDING" else None
+    consent = assess(text_in)  # always judged on the customer's own words, never on a model's suggestion
+    address_followup = it.intent == "other" and bool(ctx.draft.get("address")) and it.address_signal
+    if pending is not None and not address_followup and (
+            it.intent in ("confirm", "deny", "other")
+            or (it.intent == "rto_request" and consent.verdict == "deny" and consent.bare)):
+        # A reply to a read-back. Only an explicit approval of that read-back may write.
+        await _consent_turn(ctx, pending, consent)
+        return
     if it.intent == "prepaid":
         await _prepaid(ctx)
         return
@@ -147,9 +162,6 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         ctx.say("ask.day_slot")
         return
     if it.intent == "confirm":
-        if pending is not None:
-            await _confirm(ctx, pending)
-            return
         if conv.state in {"VERIFIED", "REVIEW"}:
             await _status(ctx, latest)
             return
@@ -159,10 +171,6 @@ async def decide(svc: "ChatService", conversation_id: str, text_in: str, turn: "
         ctx.say("clarify.no_proposal") if ctx.group == "schedule" else ctx.say(_question(ctx, latest))
         return
     if it.intent == "deny":
-        if pending is not None:
-            await svc._withdraw(conv)
-            ctx.say("deny.ask_again" if pending.action == "reattempt" else _question(ctx, None))
-            return
         if ctx.group == "cod":
             ctx.say("ask.cod")
             return
@@ -210,8 +218,54 @@ async def _prepaid(ctx: TurnContext) -> None:
     await _propose(ctx, "prepaid", {"mode": "prepaid"}, "prepaid.readback")
 
 
-async def _confirm(ctx: TurnContext, proposal: Proposal) -> None:
+def _readback_of(proposal: Proposal) -> tuple[str, dict[str, Any]]:
+    """The read-back kind and parameters for a pending proposal, to repeat it word for word."""
+    if proposal.action == "reattempt":
+        return "readback", {"booking_date": date.fromisoformat(proposal.payload["date"]), "slot": proposal.payload["slot"]}
+    if proposal.action == "address":
+        return "address.readback", {"address": format_address(proposal.payload)}
+    if proposal.action == "prepaid":
+        return "prepaid.readback", {}
+    return "rto.readback", {}
+
+
+async def _consent_turn(ctx: TurnContext, proposal: Proposal, consent: Consent) -> None:
     svc = ctx.svc
+    if consent.authorises:
+        await _confirm(ctx, proposal, consent)
+        return
+    if consent.verdict == "deny":
+        await svc._withdraw(ctx.conv)
+        ctx.say("deny.ask_again" if proposal.action == "reattempt" else _question(ctx, None))
+        return
+    # Consent withheld: the proposal stays pending and unchanged; nothing is written.
+    await svc._timeline(ctx.conv, "bot", "consent.withheld",
+                        {"verdict": consent.verdict, "action": proposal.action, "version": proposal.version})
+    kind, params = _readback_of(proposal)
+    if consent.verdict == "question":
+        ctx.say_joined("consent.question", kind, **params)
+    elif consent.verdict == "conditional":
+        ctx.say("consent.conditional")
+    elif consent.verdict in ("hold", "uncertain"):
+        ctx.say("consent.hold")
+    else:  # unclear: repeat the read-back and ask for a plain yes or no; hand off if it keeps failing
+        draft = ctx.draft
+        draft["unclear"] = int(draft.get("unclear", 0)) + 1
+        await svc._save_draft(ctx.conv, draft)
+        if draft["unclear"] >= MAX_UNCLEAR + 1:
+            await svc._withdraw(ctx.conv)
+            async with svc._sm() as session, session.begin():
+                await session.execute(update(Conversation).where(Conversation.id == ctx.conv.id).values(state="HANDOFF"))
+            await svc._timeline(ctx.conv, "bot", "handoff.requested", {"reason": "unclear"})
+            ctx.say("handoff")
+            return
+        ctx.say_joined("consent.clarify", kind, **params)
+
+
+async def _confirm(ctx: TurnContext, proposal: Proposal, consent: Consent) -> None:
+    svc = ctx.svc
+    if not consent.authorises:  # defence in depth: the ledger is never reached without explicit approval
+        raise ValueError("confirmation without explicit approval")
     try:
         op = await svc._ops.confirm(ctx.conv.id, proposal.version)
     except GuardError as exc:
@@ -264,17 +318,35 @@ async def _reattempt(ctx: TurnContext, latest: Proposal | None, it: Any, now) ->
     svc = ctx.svc
     draft = ctx.draft
     base: dict[str, Any] = {k: draft.get(k) for k in ("date", "slot") if draft.get(k)}
+    pending = latest if latest is not None and latest.action == "reattempt" and latest.status == "PENDING" else None
     if latest is not None and latest.action == "reattempt" and latest.status in ("PENDING", "CONFIRMED"):
         base = {**latest.payload, **base}
+    rejected_dates, rejected_slots = set(it.rejected_dates), set(it.rejected_slots)
+    if rejected_dates or rejected_slots:
+        # "Tomorrow evening doesn't work": a refused value is never carried over or proposed again.
+        await svc._timeline(ctx.conv, "customer", "preference.rejected",
+                            {"dates": len(rejected_dates), "slots": sorted(rejected_slots)})
+        if pending is not None and (pending.payload.get("date") in rejected_dates
+                                    or pending.payload.get("slot") in rejected_slots):
+            await svc._withdraw(ctx.conv)
+            pending = None
+        base = {k: v for k, v in base.items() if v not in rejected_dates and v not in rejected_slots}
     merged = {"date": it.date or base.get("date"), "slot": it.slot or base.get("slot")}
-    options = eligible_dates(now)
+    if merged["date"] in rejected_dates:
+        merged["date"] = None
+    if merged["slot"] in rejected_slots:
+        merged["slot"] = None
+    options = [d for d in eligible_dates(now) if d.isoformat() not in rejected_dates]
     if merged["date"] is None:
-        await svc._save_draft(ctx.conv, {**draft, "slot": merged["slot"]})
+        await svc._save_draft(ctx.conv, {**draft, "date": None, "slot": merged["slot"]})
         ctx.say("ask.day", options=format_options(options, ctx.lang))
         return
     problems = validate_reattempt({"date": merged["date"], "slot": merged["slot"] or "morning"}, now)
     if problems:
-        # Never move the date silently: say why and offer eligible alternatives.
+        # Never move the date silently: say why and offer eligible alternatives. The read-back the customer
+        # just corrected is void, so a following "yes" cannot book it.
+        if pending is not None:
+            await svc._withdraw(ctx.conv)
         await svc._save_draft(ctx.conv, {**draft, "date": None, "slot": merged["slot"]})
         await svc._timeline(ctx.conv, "bot", "date.rejected", {"reason": problems[0]})
         ctx.say("date.invalid", requested=format_date(date.fromisoformat(merged["date"]), ctx.lang),

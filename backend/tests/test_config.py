@@ -134,3 +134,19 @@ def test_cli_check_fails_in_live_mode_without_config() -> None:
 def test_cli_check_passes_in_fake_mode() -> None:
     result = _run_check({"APP_MODE": "fake"})
     assert result.returncode == 0, result.stderr
+
+
+def test_hosted_postgres_url_is_accepted_with_tls() -> None:
+    """Neon gives a libpq URL; asyncpg needs its own scheme and TLS through connect_args."""
+    from app.db import engine_args
+
+    url, args = engine_args("postgresql://u:p@ep-x-pooler.c-6.ap-southeast-1.aws.neon.tech/neondb"
+                            "?sslmode=require&channel_binding=require")
+    assert url.startswith("postgresql+asyncpg://u:p@ep-x-pooler.c-6.ap-southeast-1.aws.neon.tech/neondb")
+    assert "sslmode" not in url and "channel_binding" not in url
+    assert args["ssl"] == "require"
+    assert args["statement_cache_size"] == 0 and "prepared_statement_cache_size=0" in url  # pooled endpoint
+    direct, dargs = engine_args("postgres://u:p@ep-x.neon.tech/neondb?sslmode=require")
+    assert direct == "postgresql+asyncpg://u:p@ep-x.neon.tech/neondb" and dargs == {"ssl": "require"}
+    assert engine_args("postgresql+asyncpg://u:p@db:5432/recoverai") == ("postgresql+asyncpg://u:p@db:5432/recoverai", {})
+    assert engine_args("sqlite+aiosqlite:///./x.db") == ("sqlite+aiosqlite:///./x.db", {})

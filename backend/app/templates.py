@@ -259,7 +259,36 @@ P4_TEMPLATES["ta"].update({
     "refused.not_mine": "தெரிவித்ததற்கு நன்றி. இந்த ஆர்டரை விற்பனையாளருக்கு திருப்பி அனுப்பலாமா? திருப்பி அனுப்ப ஆம் என்று பதிலளிக்கவும், அல்லது வீட்டில் யாராவது ஆர்டர் செய்திருந்தால் டெலிவரி வேண்டுமென தெரிவிக்கவும்.",
     "close.refusal": "புரிந்தது, சிரமத்திற்கு மன்னிக்கவும். இப்போதைக்கு மீண்டும் டெலிவரி முயற்சி செய்ய மாட்டோம். மனம் மாறினால் இங்கே பதில் அனுப்பவும், அல்லது {brand} உதவி மையத்தை தொடர்பு கொள்ளவும்.",
 })
+# Consent withheld: the read-back stays pending and unchanged. These never claim that anything was done.
+CONSENT_TEMPLATES: dict[str, dict[str, str]] = {
+    "en": {
+        "consent.hold": "No problem, take your time. Nothing has been changed yet. Reply yes when you're ready, or tell me what to change.",
+        "consent.conditional": "I can't add conditions to this request, so nothing has been changed yet. Reply yes to go ahead as it is, or tell me what to change.",
+        "consent.question": "Nothing has been changed yet. Here is what I'll do once you reply yes:",
+        "consent.clarify": "Just to be sure, please reply yes or no.",
+    },
+    "hinglish": {
+        "consent.hold": "Koi baat nahi, aaram se. Abhi kuch change nahi hua hai. Taiyaar hon toh haan likhiye, ya batayiye kya badalna hai.",
+        "consent.conditional": "Is request mein main shart nahi jod sakta, isliye abhi kuch change nahi hua. Aise hi aage badhna ho toh haan likhiye, ya batayiye kya badalna hai.",
+        "consent.question": "Abhi kuch change nahi hua hai. Aapke haan kehne par main yeh karunga:",
+        "consent.clarify": "Pakka karne ke liye, kripya haan ya nahi likhiye.",
+    },
+    "hi": {
+        "consent.hold": "कोई बात नहीं, आराम से। अभी कुछ नहीं बदला गया है। तैयार हों तो हाँ लिखें, या बताएं क्या बदलना है।",
+        "consent.conditional": "मैं इस अनुरोध में शर्त नहीं जोड़ सकता, इसलिए अभी कुछ नहीं बदला गया है। ऐसे ही आगे बढ़ना हो तो हाँ लिखें, या बताएं क्या बदलना है।",
+        "consent.question": "अभी कुछ नहीं बदला गया है। आपके हाँ कहने पर मैं यह करूँगा:",
+        "consent.clarify": "पक्का करने के लिए, कृपया हाँ या नहीं लिखें।",
+    },
+    "ta": {
+        "consent.hold": "பரவாயில்லை, நேரம் எடுத்துக்கொள்ளுங்கள். இன்னும் எதுவும் மாற்றப்படவில்லை. தயாரானதும் ஆம் என்று பதிலளிக்கவும், அல்லது என்ன மாற்ற வேண்டும் என்று சொல்லுங்கள்.",
+        "consent.conditional": "இந்த கோரிக்கையில் நிபந்தனைகளைச் சேர்க்க முடியாது, எனவே இன்னும் எதுவும் மாற்றப்படவில்லை. இப்படியே தொடர ஆம் என்று பதிலளிக்கவும், அல்லது என்ன மாற்ற வேண்டும் என்று சொல்லுங்கள்.",
+        "consent.question": "இன்னும் எதுவும் மாற்றப்படவில்லை. நீங்கள் ஆம் என்றதும் இதைச் செய்வேன்:",
+        "consent.clarify": "உறுதிப்படுத்த, தயவுசெய்து ஆம் அல்லது இல்லை என்று பதிலளிக்கவும்.",
+    },
+}
 for _lang, _extra in P4_TEMPLATES.items():
+    TEMPLATES[_lang].update(_extra)
+for _lang, _extra in CONSENT_TEMPLATES.items():
     TEMPLATES[_lang].update(_extra)
 
 
