@@ -8,7 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
-from app.db import Base, engine_args
+from app.db import CONNECT_TIMEOUT_SECONDS, Base, engine_args
 import app.models  # noqa: F401  (registers tables on Base.metadata)
 
 config = context.config
@@ -38,6 +38,8 @@ def _do_run(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     url, connect_args = engine_args(_url())  # same URL handling as the app (hosted Postgres with TLS)
+    if url.startswith("postgresql"):
+        connect_args.setdefault("timeout", CONNECT_TIMEOUT_SECONDS)
     engine = create_async_engine(url, connect_args=connect_args)
     async with engine.connect() as connection:
         await connection.run_sync(_do_run)
