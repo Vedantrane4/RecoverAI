@@ -111,7 +111,8 @@ README changed (TMS host now the one we already use, one copy of the NDRs per sa
 **Discovery note:** `docs/discovery.md` rewritten in our own words with counts from the pilot data (0 lines copied
 from the starter kit). Reviewer UI no longer grades itself (no points or status labels).
 
-**PostgreSQL suite** (Docker, current code): **453 passed / 0 failed / 2 skipped** (the skips need repo files outside`n`backend/`; both run in CI).
+**PostgreSQL suite** (Docker, current code): **453 passed / 0 failed / 2 skipped** (the skips need repo files outside
+`backend/`; both run in CI).
 
 **Still with the owner:** a restart-persistence check on Render, the external health ping, console accounts on the
 live database.
