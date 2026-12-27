@@ -2,21 +2,11 @@
  * Reviewer-facing pages.
  *  - AboutPage (public, /about): what RecoverAI does, a 3-minute review route, copy-paste commands for the two
  *    evaluator hooks against this deployment, results and limitations.
- *  - ReviewerChecklist (inside the console): each requirement with a button that opens the screen proving it.
  * Static text only (no customer data, no API calls). Every claim must be traceable to the repository:
  * PROGRESS.md, docs/evaluation.md, docs/challenges.md.
  */
 import { useState } from "react";
 import { Scooter } from "./Rider";
-
-type Status = "done" | "partial" | "pending";
-export type ConsoleView = "overview" | "impact" | "queue" | "policy";
-
-const STATUS: Record<Status, { label: string; cls: string }> = {
-  done: { label: "Done", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
-  partial: { label: "Partly done", cls: "bg-amber-50 text-amber-800 ring-amber-200" },
-  pending: { label: "Pending", cls: "bg-slate-100 text-slate-600 ring-slate-200" },
-};
 
 const STEPS = [
   { t: "Delivery fails", d: "The courier marks a failed attempt. The TMS records an NDR (non-delivery report)." },
@@ -36,34 +26,33 @@ const OUTCOMES = [
   ["Human handoff", "Silence after the one reminder, unclear turns or unknown write outcomes"],
 ];
 
-type Row = { area: string; points: string; status: Status; what: string; where: string; open?: ConsoleView;
-  evidence: string };
+type Row = { area: string; what: string; where: string; evidence: string };
 
 const COVERAGE: Row[] = [
-  { area: "Discovery", points: "10", status: "partial",
-    what: "Users, today's process, success metrics, scope, non-scope and risks. Being rewritten with our own measured numbers",
+  { area: "Discovery",
+    what: "Users, today's process, success metrics, scope, non-scope and risks.",
     where: "docs/discovery.md", evidence: "docs/discovery.md, docs/walkthrough.md" },
-  { area: "Integration", points: "15", status: "done",
+  { area: "Integration",
     what: "Typed TMS client: retries with backoff, a shared 30/min budget per key, pagination, key isolation per tenant",
-    where: "Overview (live NDR counts)", open: "overview", evidence: "tests/test_tms_client.py, test_ratelimit.py, test_ingest.py" },
-  { area: "Agent", points: "20", status: "done",
+    where: "Overview (live NDR counts)", evidence: "tests/test_tms_client.py, test_ratelimit.py, test_ingest.py" },
+  { area: "Agent",
     what: "Right opening per failure reason, four languages, every outcome, corrections, explicit consent, one reminder, polite close",
-    where: "Shipment queue → open a conversation", open: "queue", evidence: "Replay 99.3% strict, 0 safety failures; challenges 32/32; tests/test_consent_hardening.py" },
-  { area: "Write-back", points: "15", status: "done",
+    where: "Shipment queue → open a conversation", evidence: "Replay 99.3% strict, 0 safety failures; challenges 32/32; tests/test_consent_hardening.py" },
+  { area: "Write-back",
     what: "Durable operation ledger, Idempotency-Key per confirmed version, remote before/after evidence, lost-response reconciliation, full timeline",
-    where: "Conversation → \"Why was this changed?\" and Timeline", open: "queue", evidence: "tests/test_operations.py, test_restart.py" },
-  { area: "Ops", points: "15", status: "done",
+    where: "Conversation → \"Why was this changed?\" and Timeline", evidence: "tests/test_operations.py, test_restart.py" },
+  { area: "Ops",
     what: "Live queue (SSE with reconnect recovery), server-side filters, takeover and release, drill-down metrics",
-    where: "Overview · Shipment queue", open: "overview", evidence: "tests/test_p6_ops.py" },
-  { area: "Safety", points: "10", status: "done",
+    where: "Overview · Shipment queue", evidence: "tests/test_p6_ops.py" },
+  { area: "Safety",
     what: "PII masked in model prompts and logs, no refunds or discounts promised, STOP opts out across restarts",
-    where: "Impact & trust", open: "impact", evidence: "tests/test_p5_safety.py, test_p4_flows.py" },
-  { area: "Engineering", points: "15", status: "done",
+    where: "Impact & trust", evidence: "tests/test_p5_safety.py, test_p4_flows.py" },
+  { area: "Engineering",
     what: "Deployed with the evaluator hooks enabled, public repository, CI, Alembic migrations run at start, README, reproducible tests",
     where: "This deployment · README", evidence: ".github/workflows/ci.yml, render.yaml, Dockerfile, backend/migrations" },
-  { area: "Bonus", points: "up to 30", status: "partial",
+  { area: "Bonus",
     what: "Hindi and Tamil script replies, live PIN serviceability check, cost per recovery, brand tone. Voice call built and dry-run tested; no live call",
-    where: "Analytics & policy · Impact & trust", open: "policy", evidence: "tests/test_voice.py, docs/evaluation.md" },
+    where: "Analytics & policy · Impact & trust", evidence: "tests/test_voice.py, docs/evaluation.md" },
 ];
 
 const RESULTS = [
@@ -86,14 +75,6 @@ const ROUTE: [string, string][] = [
   ["1 min", "Sign in to the console (credentials are in the submission). Open Shipment queue → your case → \"Why was this changed?\" and the Timeline."],
   ["1 min", "Open Impact & trust: consent before every write, messages after STOP, unknown writes, takeovers. Then take over a chat and reply as a person."],
 ];
-
-function StatusPill({ s }: { s: Status }) {
-  return (
-    <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${STATUS[s].cls}`}>
-      {STATUS[s].label}
-    </span>
-  );
-}
 
 function CodeBlock({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -251,21 +232,19 @@ export default function AboutPage() {
 
         <section id="coverage" className="card animate-fade-up scroll-mt-24 overflow-hidden">
           <div className="border-b border-slate-100 bg-linear-to-r from-brand-50 to-white p-6">
-            <h2 className="text-lg font-bold text-ink-900">Requirement coverage</h2>
-            <p className="mt-1 text-xs text-slate-500">Mapped to the evaluation checklist (100 core points + up to 30 bonus).</p>
+            <h2 className="text-lg font-bold text-ink-900">Where to find each requirement</h2>
+            <p className="mt-1 text-xs text-slate-500">Each area of the brief, what we built for it, where to see it and the evidence in the repository.</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm" data-testid="coverage">
+            <table className="w-full min-w-[640px] text-left text-sm" data-testid="coverage">
               <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-400">
-                <tr>{["Area", "Points", "Status", "What we built", "Where to see it", "Evidence"].map((h) => (
+                <tr>{["Area", "What we built", "Where to see it", "Evidence"].map((h) => (
                   <th key={h} className="px-4 py-2 font-medium">{h}</th>))}</tr>
               </thead>
               <tbody>
                 {COVERAGE.map((r) => (
                   <tr key={r.area} className="border-t border-slate-100 align-top">
                     <td className="px-4 py-3 font-semibold text-ink-900">{r.area}</td>
-                    <td className="px-4 py-3 text-slate-500">{r.points}</td>
-                    <td className="px-4 py-3"><StatusPill s={r.status} /></td>
                     <td className="px-4 py-3 text-xs text-slate-700">{r.what}</td>
                     <td className="px-4 py-3 text-xs font-medium text-brand-700">{r.where}</td>
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{r.evidence}</td>
@@ -307,42 +286,5 @@ export default function AboutPage() {
         <p className="py-6 text-center text-[11px] text-slate-400">RecoverAI · hackathon pilot build. No real customer data is shown on this page.</p>
       </main>
     </div>
-  );
-}
-
-/** Inside the console: each requirement with a button to the screen that proves it (no repeated story). */
-export function ReviewerChecklist({ onOpen }: { onOpen: (view: ConsoleView) => void }) {
-  return (
-    <section className="card animate-fade-up overflow-hidden" data-testid="checklist">
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-linear-to-r from-brand-50 to-white p-5">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold text-ink-900">Reviewer checklist</h1>
-          <p className="mt-0.5 text-sm text-slate-500">Each requirement, its status, and the screen that shows it working on this deployment.</p>
-        </div>
-        <a href="/about#hooks" className="btn-ghost text-xs">Hook test commands ↗</a>
-      </div>
-      <ul className="divide-y divide-slate-100">
-        {COVERAGE.map((r) => (
-          <li key={r.area} className="grid gap-2 p-4 md:grid-cols-[10rem_1fr_auto] md:items-center">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-ink-900">{r.area}</span>
-              <span className="text-[11px] text-slate-400">{r.points} pts</span>
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2"><StatusPill s={r.status} />
-                <span className="text-xs text-slate-700">{r.what}</span></div>
-              <p className="mt-1 font-mono text-[11px] text-slate-400">{r.evidence}</p>
-            </div>
-            {r.open ? (
-              <button type="button" className="btn-primary whitespace-nowrap px-3 py-1.5 text-xs" onClick={() => onOpen(r.open!)}>
-                Open: {r.where.split(" · ")[0].split(" →")[0]} →
-              </button>
-            ) : (
-              <span className="text-xs font-medium text-slate-500">{r.where}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

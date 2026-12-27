@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import AboutPage, { ReviewerChecklist, hookCommands } from "./Guide";
+import { cleanup, render, screen } from "@testing-library/react";
+import AboutPage, { hookCommands } from "./Guide";
 
 afterEach(() => {
   cleanup();
@@ -19,11 +19,11 @@ describe("Reviewer pages", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("states partial work and limitations instead of hiding them", () => {
+  it("does not grade itself, and states limitations instead of hiding them", () => {
     render(<AboutPage />);
     const table = screen.getByTestId("coverage").textContent ?? "";
     expect(table).toContain("no live call");
-    expect(table).toContain("Partly done");
+    expect(table).not.toMatch(/Partly done|\bDone\b|\bpoints\b|\bpts\b/);
     expect(screen.getByText(/Booked is not delivered/)).toBeTruthy();
   });
 
@@ -33,12 +33,5 @@ describe("Reviewer pages", () => {
     expect(cmd).toContain("$BASE/api/eval/conversations");
     expect(cmd).toContain("$BASE/api/eval/conversations/$CID/messages");
     expect(cmd).toContain('\\"tms_api_key\\"');
-  });
-
-  it("console checklist opens the screen that proves each requirement", () => {
-    const open = vi.fn();
-    render(<ReviewerChecklist onOpen={open} />);
-    fireEvent.click(screen.getAllByText(/^Open: Impact & trust/)[0]);
-    expect(open).toHaveBeenCalledWith("impact");
   });
 });
