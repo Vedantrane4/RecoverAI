@@ -20,6 +20,7 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
 
 
+CONNECT_TIMEOUT_SECONDS = 15
 _SSL_MODES = {"require", "verify-ca", "verify-full", "prefer"}
 # libpq-only options asyncpg does not understand; TLS is passed through connect_args instead.
 _LIBPQ_ONLY = {"sslmode", "channel_binding", "options", "target_session_attrs", "gssencmode"}
@@ -53,6 +54,7 @@ def make_engine(url: str) -> AsyncEngine:
     kwargs: dict = {"pool_pre_ping": True}
     if url.startswith("postgresql"):
         kwargs.update(pool_size=5, max_overflow=5)
+        connect_args.setdefault("timeout", CONNECT_TIMEOUT_SECONDS)  # never hang on an unreachable database
     if connect_args:
         kwargs["connect_args"] = connect_args
     return create_async_engine(url, **kwargs)
