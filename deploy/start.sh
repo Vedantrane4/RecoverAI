@@ -7,6 +7,9 @@ set -eu
 # The public origin is the host's own URL unless set explicitly (Render provides RENDER_EXTERNAL_URL).
 export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-${RENDER_EXTERNAL_URL:-}}"
 
+# Hosts may mount a fresh, empty /tmp at start (Render does), so nginx's working folder is created here.
+mkdir -p /tmp/nginx
+
 python -m app.config            # fail fast with a clear message if configuration is invalid
 alembic upgrade head
 
