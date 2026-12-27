@@ -7,7 +7,7 @@
 - [x] P4 • Resolve multilingual cases (gate passed in tests and live: address, prepaid, RTO, re-attempt)
 - [x] P5 • Handle silence and safety (gate passed; STOP verified live; reminder timers fake-clock only by design)
 - [x] P6 • Give the desk control (gate passed in tests and live through nginx with two browser sessions)
-- [ ] P7 • Evaluate and ship (all done except **deployment + live checks on the deployed URL: BLOCKED** on hosting choice; live voice call **SKIPPED by decision**: Twilio trial credit expired, $0 balance; needs a paid account, about $20)
+- [x] P7 • Evaluate and ship (deployed at https://recoverai-wj07.onrender.com; live voice call **SKIPPED by decision**: a Twilio number needs a paid account, about $20)
 
 ## Evidence log
 
@@ -78,6 +78,44 @@ P7 (steps 2–5, 8, 9) | see git log | `python tools/run_challenges.py`; `python
   (`/api/ops/me` now returns `environment`: TMS provider, model provider, voice flag; no secrets). Backend
   **268 passed / 0 failed** (SQLite), frontend **19 / 0**, build OK. Live Docker: `/about` 200, badge shows
   `tms=http, model=gemini`.
+
+### Deployment and live checks (P7)
+
+**URL:** https://recoverai-wj07.onrender.com (Render free web service, Singapore; Neon free PostgreSQL, Singapore). Files: `Dockerfile`,
+`render.yaml`, `deploy/start.sh`, `deploy/nginx.conf.template`, `.dockerignore`; `app/db.py` accepts a hosted libpq URL
+(`sslmode=require`, pooled endpoint) and limits connects to 15 s; migrations run at start with a time limit.
+
+**Deploy fixes found on Render:** `/tmp` is empty at start (nginx folder now created at start); the port now opens
+before migrating and every step is logged, so a slow start no longer shows only "Timed Out".
+
+**Live checks on the public URL (TMS sandbox, synthetic shipments, own sandbox key):** health 200 (`mode=live`),
+readiness 200 (database ok), `/about` and console 200, `/api/ops/me` 401 without sign-in, API docs hidden.
+Evaluator hooks, effect read back from the TMS each time:
+
+| Case | Turns | TMS result |
+|---|---|---|
+| Reschedule (Hindi opening) | tomorrow evening → Are you sure? → yes | one `REATTEMPT_SCHEDULED`, 28 Dec evening; nothing on "Are you sure?" |
+| Address (English) | 5-digit PIN → 411021 → yes | PIN rejected first, then `ADDRESS_UPDATED` with landmark |
+| Prepaid (Hinglish) | Main online pay kar dunga → Haan, kar do | `PAYMENT_LINK_SENT`, `PREPAID_PENDING` |
+| Return (Tamil) | refusal in Tamil → ஆம் | `RTO_CONFIRMED` |
+| Correction (Hinglish) | Parso subah → Nahi, afternoon mein → Haan, sahi hai | one booking, 29 Dec afternoon |
+| STOP (English) | Please stop → hello? | one receipt, silence, `CUSTOMER_OPTED_OUT`, `opted_out=true` |
+
+**Sandbox notes:** on 26 Dec every sandbox write (16/16, three keys) and tenant creation returned 500 for a while
+(an outage); our ledger kept those cases in NEEDS_REVIEW with no double write. On 27 Dec 14/14 writes succeeded
+first time, so the "5xx then same key" case could not be re-observed; no code change was made for it.
+
+**Pilot pack v1.1:** brief, transcript, 2,000 NDR events and 300 conversations are byte-identical to v1; only the
+README changed (TMS host now the one we already use, one copy of the NDRs per sandbox key). Results stay valid.
+
+**Discovery note:** `docs/discovery.md` rewritten in our own words with counts from the pilot data (0 lines copied
+from the starter kit). Reviewer UI no longer grades itself (no points or status labels).
+
+**PostgreSQL suite** (Docker, current code): **453 passed / 0 failed / 2 skipped** (the skips need repo files outside
+`backend/`; both run in CI).
+
+**Still with the owner:** a restart-persistence check on Render, the external health ping, console accounts on the
+live database.
 
 ### Consent and intent hardening (independent review findings)
 

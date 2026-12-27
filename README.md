@@ -4,7 +4,22 @@ Multilingual NDR (failed-delivery) recovery agent and operations desk for the De
 Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
 Phase status and evidence: [PROGRESS.md](PROGRESS.md).
 
-Current state: **P0–P6 complete; P7 complete except deployment** (replay benchmark, challenge suite, Gemini fallback, cost per recovery, brand tone, voice bonus, walkthrough). Deployment and the live checks on a deployed URL are pending. Typed async TMS client with a shared
+Current state: **P0–P7 complete and deployed** (replay benchmark, challenge suite, Gemini fallback, cost per recovery, brand tone, voice bonus built but not called live, walkthrough).
+
+## Live deployment
+
+- App and operations console: https://recoverai-wj07.onrender.com (sign-in credentials are in the submission, not in this repository)
+- Reviewer start page (no sign-in): https://recoverai-wj07.onrender.com/about — a 3-minute route and copy-paste commands for the hooks
+- Evaluator hooks (enabled with `ENABLE_EVAL_ENDPOINTS=true`): `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` and `POST {URL}/api/eval/conversations/{id}/messages` with `{"text"}`
+- Health: `https://recoverai-wj07.onrender.com/api/health`, readiness with database: `https://recoverai-wj07.onrender.com/api/health/ready`
+- Hosting: Render free web service in Singapore (one container: nginx + API + worker, `Dockerfile`, `render.yaml`),
+  Neon free PostgreSQL in Singapore. Migrations run at every start. Each push to `main` redeploys.
+- Free hosting sleeps after 15 idle minutes; an external health ping every 10 minutes keeps it awake. The first
+  request after a long idle period can still take up to a minute.
+- Rollback: redeploy the previous commit in Render. The operation ledger keeps uncertain writes in UNKNOWN /
+  NEEDS_REVIEW and reconciles them from the TMS timeline before anything is resent.
+
+Typed async TMS client with a shared
 per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
 hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
 Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
