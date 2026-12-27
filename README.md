@@ -1,31 +1,103 @@
 # RecoverAI
 
-Multilingual NDR (failed-delivery) recovery agent and operations desk for the Dellivery pilot.
-Specification: [docs/playbook.md](docs/playbook.md). Discovery note: [docs/discovery.md](docs/discovery.md).
-Phase status and evidence: [PROGRESS.md](PROGRESS.md).
+**When a cash-on-delivery order can't be delivered, RecoverAI chats with the customer in their language, fixes the
+problem, and updates Dellivery's courier system (TMS) so the next delivery attempt succeeds.** The desk team sees
+every conversation live and can take over at any time.
 
-Current state: **P0–P7 complete and deployed** (replay benchmark, challenge suite, Gemini fallback, cost per recovery, brand tone, voice bonus built but not called live, walkthrough).
+Built for the Dellivery NDR pilot (India AI Open, Round 2, FDE build). NDR means "non-delivery report", the record a
+courier creates when a delivery fails.
 
-## Live deployment
+## Try it
 
-- App and operations console: https://recoverai-wj07.onrender.com (sign-in credentials are in the submission, not in this repository)
-- Reviewer start page (no sign-in): https://recoverai-wj07.onrender.com/about — a 3-minute route and copy-paste commands for the hooks
-- Evaluator hooks (enabled with `ENABLE_EVAL_ENDPOINTS=true`): `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` and `POST {URL}/api/eval/conversations/{id}/messages` with `{"text"}`
-- Health: `https://recoverai-wj07.onrender.com/api/health`, readiness with database: `https://recoverai-wj07.onrender.com/api/health/ready`
-- Hosting: Render free web service in Singapore (one container: nginx + API + worker, `Dockerfile`, `render.yaml`),
-  Neon free PostgreSQL in Singapore. Migrations run at every start. Each push to `main` redeploys.
-- Free hosting sleeps after 15 idle minutes; an external health ping every 10 minutes keeps it awake. The first
-  request after a long idle period can still take up to a minute.
-- Rollback: redeploy the previous commit in Render. The operation ledger keeps uncertain writes in UNKNOWN /
-  NEEDS_REVIEW and reconciles them from the TMS timeline before anything is resent.
+| What | Link |
+|---|---|
+| Reviewer start page (no sign-in): 3-minute route and copy-paste test commands | https://recoverai-wj07.onrender.com/about |
+| Operations console (sign-in details are in the submission, not in this repository) | https://recoverai-wj07.onrender.com |
+| Evaluator hook 1: start a conversation | `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` |
+| Evaluator hook 2: send a customer message | `POST https://recoverai-wj07.onrender.com/api/eval/conversations/{id}/messages` with `{"text"}` |
+| Health check | https://recoverai-wj07.onrender.com/api/health |
 
-Typed async TMS client with a shared
-per-key rate budget, retries and terminal-error handling; deduplicated NDR ingestion (poll + webhook
-hints) that opens one conversation per event; controllable fake TMS with fault injection; worker.
-Confirmed re-attempts are written through a durable operation ledger with lost-response recovery.
-P3 adds the exact evaluator routes and the customer web chat on one shared service (re-attempts in
-four languages). P4 adds address, prepaid, refusal and the no-write outcomes. Reminders, STOP
-opt-out and the ops console follow in P5–P6.
+The live site uses the hackathon's TMS sandbox: synthetic shipments, real API, no real customers. It runs on free
+hosting, so the first request after a long quiet period can take up to a minute.
+
+## What it does, in six steps
+
+1. **A delivery fails.** The TMS records an NDR. RecoverAI picks it up within minutes by polling the TMS.
+2. **It opens a chat** that fits the failure reason (customer not reachable, wrong address, refused, cash not
+   ready, asked for another day), in English, Hinglish, Hindi or Tamil.
+3. **The customer replies** in their own words, for example "kal shaam bhej do" (send it tomorrow evening).
+4. **It reads the change back** ("Shall I book 28 December, evening?") and acts only on a clear yes.
+5. **It writes the change to the TMS exactly once**, then checks the TMS to confirm it really happened, even if the
+   TMS lost its answer.
+6. **The desk sees everything**: a live queue, each conversation with its evidence and timeline, metrics, and a
+   "Take over" button that silences the bot.
+
+What the customer can do: reschedule (today to 3 days ahead, no Sundays, morning, afternoon or evening), fix the
+address with a PIN check, switch to online payment (the TMS sends the link), confirm a return, or type STOP. If
+the customer goes quiet, they get one reminder, then the desk takes over. Refunds, discounts and free delivery
+are never offered.
+
+## How it is built
+
+Python (FastAPI) backend, React web app, PostgreSQL database. The full picture, with a diagram and a walk through
+one customer message, is in **[docs/architecture.md](docs/architecture.md)**.
+
+| Part | Job |
+|---|---|
+| TMS client | Talks to the TMS safely: rate limit, retries, pagination, one key per write |
+| Agent | Understands the customer (rules first; an AI model only for unclear messages, with personal data removed) |
+| Operation ledger | Makes sure each confirmed change reaches the TMS once and is verified |
+| Worker | Background jobs: polling, the single reminder, handoff, re-checking uncertain writes |
+| Web | Customer chat and operations console |
+
+## Results
+
+| Check | Result |
+|---|---|
+| 300 sample conversations (offline replay) | **99.3%** correct with the AI fallback, 97.7% with rules only, starting point 48.7%; **0 safety failures** |
+| Hackathon challenge cases (`tests/challenges.csv`) | **32 / 32** pass as automated tests |
+| Automated tests | 455 backend (SQLite), 453 + 2 skipped (PostgreSQL), 20 frontend |
+| Live site | Reschedule, address fix, prepaid, return, correction and STOP all verified in the TMS sandbox |
+
+Details: [docs/evaluation.md](docs/evaluation.md), [docs/challenges.md](docs/challenges.md),
+[PROGRESS.md](PROGRESS.md).
+
+## Run it on your computer
+
+You need Docker Desktop. From this folder:
+
+```
+docker compose up -d --build
+docker compose exec api alembic upgrade head
+```
+
+Then open http://127.0.0.1:8080. Without any settings it runs against a built-in fake TMS, so nothing is sent
+anywhere. To run the tests: `docker compose exec api pytest -q`. More options are under "Quick start" and "Local
+development" in the technical reference below.
+
+## Documents
+
+| Document | Read it for |
+|---|---|
+| [docs/discovery.md](docs/discovery.md) | The problem, users, success metrics, scope and risks |
+| [docs/architecture.md](docs/architecture.md) | How the system works, with a diagram |
+| [docs/walkthrough.md](docs/walkthrough.md) | Demo script, the "wrong reschedule" role-play, trade-offs, week-1 measures |
+| [docs/evaluation.md](docs/evaluation.md) | How the 300-conversation replay works and its results, cost per rescue |
+| [docs/challenges.md](docs/challenges.md) | Each challenge case and the test that proves it |
+| [PROGRESS.md](PROGRESS.md) | Phase-by-phase build log with commands and measured results |
+
+## Deployment
+
+Render free web service in Singapore, one container running the web server, API and worker (`Dockerfile`,
+`render.yaml`, `deploy/start.sh`), and a Neon free PostgreSQL database in Singapore. Database migrations run at
+every start; each push to `main` redeploys. Secrets (database URL, session secret, AI key) are set in Render, never
+in this repository. An external health ping every 10 minutes keeps the free service awake. To roll back, redeploy
+the previous commit in Render: uncertain writes stay in the ledger and are reconciled from the TMS before anything
+is resent.
+
+# Technical reference
+
+The sections below are the detailed developer notes, in build order (P1 to P7).
 
 ## TMS ingestion (P1)
 
@@ -110,9 +182,9 @@ The default model is the local fake; no paid provider is called.
 
 ## Reviewer guide in the app
 
-Open `/about` (no sign-in) for how it works, requirement coverage with evidence, results and limitations. The same
-guide is the "Project guide" tab in the console. The console header shows whether the data is the LIVE sandbox
-TMS or the FAKE TMS.
+Open `/about` (no sign-in) for a 3-minute review route, copy-paste commands for the two evaluator hooks
+against the current deployment, where to find each requirement, results and limitations. The console header
+shows whether the data is the LIVE sandbox TMS or the FAKE TMS.
 
 ## Evaluation, AI fallback, cost, tone and voice (P7)
 
