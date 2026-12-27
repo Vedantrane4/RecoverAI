@@ -95,4 +95,13 @@ describe("Console", () => {
     fireEvent.click(await screen.findByText("Take over"));
     expect((await screen.findByRole("alert")).textContent).toBe("Already owned by karan");
   });
+
+  it("read-only demo account sees no takeover button and cannot reply", async () => {
+    handler = (url) => (url.includes("/queue") ? { body: { total: 0, items: [] } } : { body: conv });
+    render(<ConversationView id="c1" me={{ ...me, role: "viewer" }} tick={0} filters={{}} go={vi.fn()} />);
+    await screen.findByTestId("change");
+    expect(screen.queryByText("Take over")).toBeNull();
+    expect((screen.getByLabelText("Reply") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Reply") as HTMLInputElement).placeholder).toContain("Read-only");
+  });
 });

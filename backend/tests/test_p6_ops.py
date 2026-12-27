@@ -480,3 +480,28 @@ async def test_impact_and_trust_counts_come_from_stored_records(h: Harness) -> N
     assert o["trust"]["consent"]["writes"] == 0 and o["trust"]["stop"]["opted_out"] == 0
     for client in (anon, ops, other):
         await client.aclose()
+
+
+# ---- read-only demo login ------------------------------------------------------------------
+async def test_viewer_sees_everything_but_cannot_change_anything(h: Harness) -> None:
+    cid, _ = await eval_chat(h, 60)
+    conv = await conv_of(h, cid)
+    tid = await tenant_id(h, KEY_1)
+    await add_operator(h, "demo", ["*"], role="viewer")
+    v = await browser(h, "demo")
+    for path in ("/api/ops/me", "/api/ops/overview", "/api/ops/impact", "/api/ops/queue", "/api/ops/policies",
+                 f"/api/ops/conversations/{conv}", "/api/ops/events?after=0"):
+        assert (await v.get(path)).status_code == 200, path
+    assert (await v.get("/api/ops/me")).json()["role"] == "viewer"
+    for path, body in ((f"/api/ops/conversations/{conv}/takeover", None),
+                       (f"/api/ops/conversations/{conv}/messages", {"text": "hello"}),
+                       (f"/api/ops/conversations/{conv}/release", None)):
+        r = await v.post(path, json=body, headers=H)
+        assert r.status_code == 403 and r.json()["error"]["code"] == "read_only", path
+    r = await v.put(f"/api/ops/policies/{tid}/SyntheticBrand",
+                    json={"allowed_actions": ["reattempt"], "enabled_languages": ["en"]}, headers=H)
+    assert r.status_code == 403
+    detail = (await v.get(f"/api/ops/conversations/{conv}")).json()
+    assert detail["owner"] == "bot"                       # nothing changed
+    assert [r for r in await h.say(cid, "tomorrow morning") if r]  # the bot still answers the customer
+    await v.aclose()

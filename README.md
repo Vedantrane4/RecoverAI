@@ -12,10 +12,13 @@ courier creates when a delivery fails.
 | What | Link |
 |---|---|
 | Reviewer start page (no sign-in): 3-minute route and copy-paste test commands | https://recoverai-wj07.onrender.com/about |
-| Operations console (sign-in details are in the submission, not in this repository) | https://recoverai-wj07.onrender.com |
+| Operations console, **read-only demo login** `reviewer` / `reviewer@123` | https://recoverai-wj07.onrender.com |
 | Evaluator hook 1: start a conversation | `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` |
 | Evaluator hook 2: send a customer message | `POST https://recoverai-wj07.onrender.com/api/eval/conversations/{id}/messages` with `{"text"}` |
 | Health check | https://recoverai-wj07.onrender.com/api/health |
+
+The demo login can see everything but cannot take over chats, reply or change settings (the server refuses
+it), so a public password cannot disturb the evaluator tests. Takeover is shown in the walkthrough.
 
 The live site uses the hackathon's TMS sandbox: synthetic shipments, real API, no real customers. It runs on free
 hosting, so the first request after a long quiet period can take up to a minute.
