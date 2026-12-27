@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Conversation, type Me, type Overview, type Policy, type QueueItem } from "./opsApi";
-import { ProjectGuide } from "./Guide";
+import { ReviewerChecklist } from "./Guide";
 import ImpactView from "./Impact";
 import { RiderLoop } from "./Rider";
 
@@ -172,8 +172,8 @@ export function Login({ onDone }: { onDone: (m: Me) => void }) {
           </form>
           <a href="/about" className="mt-4 flex items-center justify-between rounded-2xl border border-brand-100 bg-brand-50/60 px-4 py-3 text-sm transition hover:border-brand-300 hover:bg-brand-50">
             <span>
-              <span className="block font-semibold text-brand-800">New here? See what RecoverAI does</span>
-              <span className="block text-xs text-slate-500">How it works, requirement coverage and results. No sign-in needed.</span>
+              <span className="block font-semibold text-brand-800">Reviewing this project? Start here</span>
+              <span className="block text-xs text-slate-500">3-minute review route, evaluator hook commands, coverage and results. No sign-in needed.</span>
             </span>
             <span className="text-brand-600" aria-hidden>→</span>
           </a>
@@ -215,7 +215,7 @@ const NAV = [
   { v: "impact", label: "Impact & trust" },
   { v: "queue", label: "Shipment queue" },
   { v: "policy", label: "Analytics & policy" },
-  { v: "guide", label: "Project guide" },
+  { v: "guide", label: "Reviewer checklist" },
 ] as const;
 
 function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
@@ -286,7 +286,7 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
         ) : route.view === "queue" ? (
           <QueueView tick={tick} filters={route.filters} go={go} />
         ) : route.view === "guide" ? (
-          <main className="p-4 sm:p-6"><ProjectGuide /></main>
+          <main className="p-4 sm:p-6"><ReviewerChecklist onOpen={(v) => go({ view: v, filters: {} })} /></main>
         ) : (
           <PolicyView me={me} tick={tick} />
         )}
