@@ -117,6 +117,21 @@ from the starter kit). Reviewer UI no longer grades itself (no points or status 
 **Still with the owner:** a restart-persistence check on Render, the external health ping, console accounts on the
 live database.
 
+### Public demo chat (reviewer convenience)
+
+`POST /api/demo/chat {scenario, language}` (`app/demo.py`, `TMSClient.create_sandbox_ndr`, `GET /api/demo/status`) and a
+"Chat with the bot yourself" section on `/about`. It creates one synthetic NDR in the TMS sandbox with a dedicated sandbox
+key (`DEMO_TMS_KEY`, server side only), starts the conversation through the same service as the evaluator hooks and returns an
+expiring customer chat link. Nothing is scripted. Off unless `DEMO_CHAT_ENABLED=true` and a key is set (without a key it stays
+off and startup is unaffected). Caps: 6 chats per visitor per hour (in memory, nothing stored) and 60 per day (counted from
+the database). The key is never in a response (tested). nginx now forwards `X-Forwarded-For` for the visitor count.
+
+**Tests:** `tests/test_demo_chat.py` 17 passed (disabled by default, real agent and real TMS write log, consent rules apply,
+four scenarios, three languages, fresh shipment each time, per-visitor and daily limits, rejected key gives a generic 503,
+invalid choices make no TMS call); `Guide.test.tsx` covers the screen. **End to end against the real sandbox** with the
+production image: `POST /v1/sandbox/ndr` 201, "Monday subah" -> read-back, "Are you sure?" -> nothing written, "haan" ->
+one `reattempt` 200, ledger SUCCEEDED, key not in any response.
+
 ### Consent and intent hardening (independent review findings)
 
 **Reproduced first** with new ASGI + fake TMS regression tests (`backend/tests/test_consent_hardening.py`),

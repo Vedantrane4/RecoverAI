@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     cost_infra_inr_per_month: float | None = Field(default=None, ge=0)
     cost_labour_inr_per_handoff: float | None = Field(default=None, ge=0)
 
+    # Public demo chat on /about (off by default): creates one synthetic sandbox NDR with a dedicated sandbox key
+    # and opens a customer chat for it. Sandbox data only; capped per visitor and per day.
+    # Without a key the demo stays off (the app never fails to start because of it).
+    demo_chat_enabled: bool = False
+    demo_tms_key: SecretStr | None = None
+    demo_chat_per_ip_per_hour: int = Field(default=6, ge=1, le=1000)
+    demo_chat_per_day: int = Field(default=60, ge=1, le=10000)
+
     # Bonus voice call (off by default). Calls only VOICE_TEST_TO_NUMBER, never a customer.
     voice_enabled: bool = False
     twilio_account_sid: str | None = Field(default=None, pattern=r"^AC[0-9a-f]{32}$")
@@ -73,7 +81,7 @@ class Settings(BaseSettings):
     voice_max_calls_per_day: int = Field(default=5, ge=1, le=100)
 
     @field_validator("twilio_account_sid", "twilio_from_number", "voice_test_to_number", "twilio_auth_token",
-                     mode="before")
+                     "demo_tms_key", mode="before")
     @classmethod
     def _blank_voice_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

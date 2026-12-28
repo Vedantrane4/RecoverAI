@@ -31,6 +31,8 @@ services:
       # Neon connection string, pasted in the dashboard (postgresql://...?sslmode=require is accepted as is).
       - key: DATABASE_URL
         sync: false
+      # Optional public demo chat on /about (off unless both are set in the dashboard): DEMO_CHAT_ENABLED=true and
+      # DEMO_TMS_KEY=<a dedicated sandbox key, never an evaluator's>. Without the key the demo stays off.
       # Optional: rules-only by default. Set MODEL_PROVIDER=gemini and MODEL_API_KEY to enable the fallback.
       - key: MODEL_PROVIDER
         value: fake

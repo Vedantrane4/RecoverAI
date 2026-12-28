@@ -25,6 +25,7 @@ courier creates when a delivery fails.
 |---|---|
 | Reviewer start page (no sign-in): 3-minute route and copy-paste test commands | https://recoverai-wj07.onrender.com/about |
 | Operations console (demo login at the top of this page) | https://recoverai-wj07.onrender.com |
+| **Chat with the bot yourself** (pick a failed delivery and a language; opens the real customer chat) | https://recoverai-wj07.onrender.com/about#try |
 | Evaluator hook 1: start a conversation | `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` |
 | Evaluator hook 2: send a customer message | `POST https://recoverai-wj07.onrender.com/api/eval/conversations/{id}/messages` with `{"text"}` |
 | Health check | https://recoverai-wj07.onrender.com/api/health |
