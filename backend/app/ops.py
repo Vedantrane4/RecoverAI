@@ -87,6 +87,11 @@ class OperatorView:
     def actor(self) -> str:
         return f"operator:{self.username}"
 
+    @property
+    def read_only(self) -> bool:
+        """viewer = public demo login: sees everything in scope, changes nothing."""
+        return self.role == "viewer"
+
     def can(self, tenant_id: str) -> bool:
         return "*" in self.tenant_ids or tenant_id in self.tenant_ids
 
@@ -358,6 +363,8 @@ class OpsService:
 
     # ---- ownership ------------------------------------------------------------------------
     async def takeover(self, op: OperatorView, conversation_id: str) -> dict[str, Any]:
+        if op.read_only:
+            raise OpsError(403, "read_only", "This is a read-only demo account.")
         conv = await self._conv(op, conversation_id)
         now = self._clock.now()
         async with self._sm() as session, session.begin():
@@ -380,6 +387,8 @@ class OpsService:
         return {"owner": op.actor}
 
     async def reply(self, op: OperatorView, conversation_id: str, text: str) -> None:
+        if op.read_only:
+            raise OpsError(403, "read_only", "This is a read-only demo account.")
         conv = await self._conv(op, conversation_id)
         from app.safety import Suppressed
 
@@ -389,6 +398,8 @@ class OpsService:
             raise OpsError(409, "not_allowed", str(exc)) from None
 
     async def release(self, op: OperatorView, conversation_id: str) -> dict[str, Any]:
+        if op.read_only:
+            raise OpsError(403, "read_only", "This is a read-only demo account.")
         conv = await self._conv(op, conversation_id)
         if conv.owner != op.actor:
             raise OpsError(409, "not_owner", "Only the current owner can release this conversation.", owner=conv.owner)

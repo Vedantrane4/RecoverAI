@@ -274,6 +274,11 @@ function Shell({ me, onLogout }: { me: Me; onLogout: () => void }) {
           </button>
         </div>
       </header>
+      {me.role === "viewer" && (
+        <p className="bg-amber-50 px-4 py-2 text-center text-xs font-medium text-amber-800" data-testid="read-only">
+          Read-only demo account: you can see everything, but takeover, replies and settings are disabled.
+        </p>
+      )}
       <div className="mx-auto max-w-[1600px]">
         {route.c ? (
           <ConversationView id={route.c} me={me} tick={tick} filters={route.filters} go={go} />
@@ -542,6 +547,7 @@ export function ConversationView({ id, me, tick, filters, go }: {
     void load();
   }, [load, tick]);
   const mine = c?.owner === `operator:${me.username}`;
+  const viewer = me.role === "viewer";
   const act = (p: Promise<unknown>) => p.then(load).catch((e: ApiError) => setError(
     e.code === "already_owned" ? `Already owned by ${String(e.extra.owner ?? "someone").split(":")[1]}` : e.message));
 
@@ -574,7 +580,7 @@ export function ConversationView({ id, me, tick, filters, go }: {
             </span>
           </div>
           <span className="ml-auto rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200" data-testid="owner">Owner: {ownerLabel}</span>
-          {c.owner === "bot" && (
+          {c.owner === "bot" && !viewer && (
             <button className="rounded-xl bg-linear-to-r from-accent-500 to-accent-400 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-accent-500/30 transition hover:brightness-110 active:scale-95" onClick={() => act(api.takeover(id))}>Take over</button>
           )}
           {mine && (
@@ -605,8 +611,8 @@ export function ConversationView({ id, me, tick, filters, go }: {
           if (text.trim()) act(api.reply(id, text.trim()).then(() => setText("")));
         }}>
           <input aria-label="Reply" className="field flex-1" value={text} onChange={(e) => setText(e.target.value)}
-            disabled={!mine || c.opted_out} placeholder={c.opted_out ? "Customer opted out: no messages" : mine ? "Reply as yourself" : "Take over to reply"} />
-          <button className="btn-primary" disabled={!mine || c.opted_out}>Send</button>
+            disabled={viewer || !mine || c.opted_out} placeholder={viewer ? "Read-only demo account: replies are disabled" : c.opted_out ? "Customer opted out: no messages" : mine ? "Reply as yourself" : "Take over to reply"} />
+          <button className="btn-primary" disabled={viewer || !mine || c.opted_out}>Send</button>
         </form>
       </section>
       <aside className={`${tab === "thread" ? "hidden" : ""} space-y-4 md:block`}>

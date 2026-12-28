@@ -149,7 +149,7 @@ class Operator(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(256))
-    role: Mapped[str] = mapped_column(String(16))  # operator | admin (admin may edit brand policy)
+    role: Mapped[str] = mapped_column(String(16))  # viewer (read-only) | operator | admin (may edit policy)
     tenant_ids: Mapped[list[str]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

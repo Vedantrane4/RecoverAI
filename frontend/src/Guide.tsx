@@ -70,10 +70,13 @@ const LIMITS = [
   "Free hosting: the first request after a long idle period can take up to a minute.",
 ];
 
+/** Public, read-only demo login: the server refuses takeover, replies, release and settings for it. */
+export const DEMO_LOGIN = { username: "reviewer", password: "reviewer@123" };
+
 const ROUTE: [string, string][] = [
   ["1 min", "Run the two hooks below with your own sandbox key: start a conversation, reply \"tomorrow evening\", then \"Are you sure?\" (nothing changes), then \"yes\". Read the shipment from the TMS: one new event."],
-  ["1 min", "Sign in to the console (credentials are in the submission). Open Shipment queue → your case → \"Why was this changed?\" and the Timeline."],
-  ["1 min", "Open Impact & trust: consent before every write, messages after STOP, unknown writes, takeovers. Then take over a chat and reply as a person."],
+  ["1 min", "Sign in to the console with the read-only demo login below. Open Shipment queue → a case → \"Why was this changed?\" and the Timeline."],
+  ["1 min", "Open Impact & trust: consent before every write, messages after STOP, unknown writes, takeovers. Takeover itself is shown in the walkthrough (the demo login is read-only)."],
 ];
 
 function CodeBlock({ text, label }: { text: string; label: string }) {
@@ -173,6 +176,13 @@ export default function AboutPage() {
               </li>
             ))}
           </ol>
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl bg-brand-50 px-4 py-3 text-sm ring-1 ring-brand-100" data-testid="demo-login">
+            <span className="font-semibold text-brand-800">Demo login (read-only)</span>
+            <span>Username <code className="font-mono font-semibold">{DEMO_LOGIN.username}</code></span>
+            <span>Password <code className="font-mono font-semibold">{DEMO_LOGIN.password}</code></span>
+            <a href="/" className="font-semibold text-brand-700 hover:underline">Sign in →</a>
+            <span className="text-xs text-slate-500">Sees everything; takeover, replies and settings are disabled so the live tests stay undisturbed.</span>
+          </div>
         </section>
 
         {/* hooks */}
