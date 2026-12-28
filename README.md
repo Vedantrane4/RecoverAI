@@ -1,5 +1,17 @@
 # RecoverAI
 
+> ## Reviewer quick access
+>
+> | | |
+> |---|---|
+> | **Live console** | https://recoverai-wj07.onrender.com |
+> | **Username** | `reviewer` |
+> | **Password** | `reviewer@123` |
+> | **Access** | Read-only: sees every conversation, evidence, timeline and metrics. Takeover, replies and settings are disabled by the server, so the live evaluator tests cannot be disturbed |
+> | **Start here (no sign-in)** | https://recoverai-wj07.onrender.com/about: 3-minute route and copy-paste commands for both evaluator hooks |
+>
+> Free hosting: the first request after a long quiet period can take up to a minute.
+
 **When a cash-on-delivery order can't be delivered, RecoverAI chats with the customer in their language, fixes the
 problem, and updates Dellivery's courier system (TMS) so the next delivery attempt succeeds.** The desk team sees
 every conversation live and can take over at any time.
@@ -12,7 +24,7 @@ courier creates when a delivery fails.
 | What | Link |
 |---|---|
 | Reviewer start page (no sign-in): 3-minute route and copy-paste test commands | https://recoverai-wj07.onrender.com/about |
-| Operations console, **read-only demo login** `reviewer` / `reviewer@123` | https://recoverai-wj07.onrender.com |
+| Operations console (demo login at the top of this page) | https://recoverai-wj07.onrender.com |
 | Evaluator hook 1: start a conversation | `POST https://recoverai-wj07.onrender.com/api/eval/conversations` with `{"awb", "tms_api_key"}` |
 | Evaluator hook 2: send a customer message | `POST https://recoverai-wj07.onrender.com/api/eval/conversations/{id}/messages` with `{"text"}` |
 | Health check | https://recoverai-wj07.onrender.com/api/health |

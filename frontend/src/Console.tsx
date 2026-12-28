@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Conversation, type Me, type Overview, type Policy, type QueueItem } from "./opsApi";
+import { DEMO_LOGIN } from "./Guide";
 import ImpactView from "./Impact";
 import { RiderLoop } from "./Rider";
 
@@ -169,6 +170,18 @@ export function Login({ onDone }: { onDone: (m: Me) => void }) {
               Sign in
             </button>
           </form>
+          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4" data-testid="demo-login-card">
+            <p className="text-sm font-semibold text-emerald-900">Reviewing this project? Use the demo login</p>
+            <p className="mt-1 text-xs text-emerald-800">
+              Username <code className="font-mono font-semibold">{DEMO_LOGIN.username}</code> · Password{" "}
+              <code className="font-mono font-semibold">{DEMO_LOGIN.password}</code>
+            </p>
+            <p className="mt-1 text-[11px] text-emerald-700">Read-only: you can see everything; takeover, replies and settings are disabled.</p>
+            <button type="button" className="btn-ghost mt-3 w-full border-emerald-300 text-emerald-800"
+              onClick={() => { setU(DEMO_LOGIN.username); setP(DEMO_LOGIN.password); }}>
+              Fill in the demo login
+            </button>
+          </div>
           <a href="/about" className="mt-4 flex items-center justify-between rounded-2xl border border-brand-100 bg-brand-50/60 px-4 py-3 text-sm transition hover:border-brand-300 hover:bg-brand-50">
             <span>
               <span className="block font-semibold text-brand-800">Reviewing this project? Start here</span>
