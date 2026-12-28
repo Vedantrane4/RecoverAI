@@ -5,7 +5,7 @@
  * Static text only (no customer data, no API calls). Every claim must be traceable to the repository:
  * PROGRESS.md, docs/evaluation.md, docs/challenges.md.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Scooter } from "./Rider";
 
 const STEPS = [
@@ -117,6 +117,93 @@ export function hookCommands(base: string): string {
   ].join("\n");
 }
 
+const SCENARIOS: { key: string; title: string; hint: string; tries: string[] }[] = [
+  { key: "schedule", title: "Customer not reachable", hint: "Reschedule", tries: ["kal shaam bhej do", "Are you sure?", "haan"] },
+  { key: "address", title: "Wrong address", hint: "Fix address + PIN check", tries: ["Flat 8, Lake Road, near the library, Pune 41102", "411021", "yes"] },
+  { key: "cod", title: "Cash not ready", hint: "Switch to online payment", tries: ["I will pay online", "yes"] },
+  { key: "refused", title: "Order refused", hint: "Confirmed return", tries: ["I don't want this order, send it back", "yes"] },
+];
+const CHAT_LANGUAGES: [string, string][] = [["hinglish", "Hinglish"], ["en", "English"], ["hi", "हिंदी"], ["ta", "தமிழ்"]];
+
+/** Opens the real customer chat on a fresh synthetic sandbox shipment. Hidden when the deployment has it off. */
+function DemoChat() {
+  const [enabled, setEnabled] = useState(false);
+  const [scenario, setScenario] = useState("schedule");
+  const [language, setLanguage] = useState("hinglish");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/demo/status", { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : { enabled: false }))
+      .then((d: { enabled?: boolean }) => setEnabled(Boolean(d.enabled)))
+      .catch(() => setEnabled(false));
+  }, []);
+  if (!enabled) return null;
+  const current = SCENARIOS.find((s) => s.key === scenario)!;
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    setUrl(null);
+    try {
+      const res = await fetch("/api/demo/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ scenario, language }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message ?? "The demo could not start. Please try again.");
+      setUrl(data.url as string);
+      window.open(data.url as string, "_blank", "noopener");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section id="try" className="card animate-fade-up scroll-mt-24 border-emerald-200 p-6" data-testid="demo-chat">
+      <h2 className="text-lg font-bold text-ink-900">Chat with the bot yourself</h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Pick a failed delivery and a language. You get the real customer chat on a fresh synthetic shipment in the test TMS. Replies come from the real agent, and any change
+        you confirm is really written to the sandbox TMS. No real customer is involved.
+      </p>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Failed delivery">
+        {SCENARIOS.map((s) => (
+          <button key={s.key} type="button" role="radio" aria-checked={scenario === s.key} onClick={() => setScenario(s.key)}
+            className={`rounded-xl border px-3 py-2 text-left text-sm transition ${scenario === s.key ? "border-brand-500 bg-brand-50 ring-2 ring-brand-500/20" : "border-slate-200 bg-white hover:border-brand-300"}`}>
+            <span className="block font-semibold text-ink-900">{s.title}</span>
+            <span className="block text-xs text-slate-500">{s.hint}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Language">
+        <span className="text-xs font-medium text-slate-500">Language</span>
+        {CHAT_LANGUAGES.map(([key, label]) => (
+          <button key={key} type="button" role="radio" aria-checked={language === key} onClick={() => setLanguage(key)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${language === key ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-brand-300"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-slate-600">
+        <span className="font-semibold">Try saying:</span> {current.tries.map((t) => `“${t}”`).join(" → ")}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-primary px-5 py-2.5" disabled={busy} onClick={() => void start()}>
+          {busy ? "Starting…" : "Start chat"}
+        </button>
+        {url && (
+          <a href={url} target="_blank" rel="noopener" className="text-sm font-semibold text-brand-700 hover:underline" data-testid="demo-link">
+            Open your chat →
+          </a>
+        )}
+        {error && <span className="text-sm text-red-700" role="alert">{error}</span>}
+      </div>
+    </section>
+  );
+}
+
 /** Public page at /about for reviewers: no sign-in, no data. */
 export default function AboutPage() {
   const base = typeof window !== "undefined" ? window.location.origin : "";
@@ -129,6 +216,7 @@ export default function AboutPage() {
             <span className="text-lg font-bold tracking-tight text-ink-900">Recover<span className="text-accent-500">AI</span></span>
           </a>
           <nav className="ml-auto flex items-center gap-4 text-sm">
+            <a href="#try" className="hidden font-medium text-slate-600 hover:text-brand-700 sm:block">Chat with the bot</a>
             <a href="#review" className="hidden font-medium text-slate-600 hover:text-brand-700 sm:block">3-minute review</a>
             <a href="#hooks" className="hidden font-medium text-slate-600 hover:text-brand-700 sm:block">Test the hooks</a>
             <a href="#coverage" className="hidden font-medium text-slate-600 hover:text-brand-700 sm:block">Coverage</a>
@@ -161,6 +249,8 @@ export default function AboutPage() {
             <Scooter className="hidden h-28 w-40 text-brand-200 md:block" />
           </div>
         </section>
+
+        <DemoChat />
 
         {/* reviewer route */}
         <section id="review" className="card animate-fade-up scroll-mt-24 p-6">

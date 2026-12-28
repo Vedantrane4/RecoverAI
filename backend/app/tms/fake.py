@@ -189,6 +189,19 @@ class FakeTMS:
                 shipment = dict(shipment, timeline=[e for e in shipment.get("timeline", [])
                                                     if (e.get("at") or "") <= cutoff])
             return httpx.Response(200, json=shipment)
+        if request.method == "POST" and path == "/v1/sandbox/ndr":  # sandbox helper: one fresh synthetic NDR
+            if not isinstance(body, dict) or not isinstance(body.get("reason_code"), str):
+                return _error(422, "INVALID_REASON")
+            n = len(tenant.ndrs) + 1
+            ndr = synthetic_ndr(900000 + n, reason=body["reason_code"], language=body.get("language"))
+            ndr["customer"]["name"] = str(body.get("customer_name") or ndr["customer"]["name"])
+            tenant.ndrs.append(ndr)
+            tenant.shipments[ndr["awb"]] = {
+                "awb": ndr["awb"], "brand": ndr["brand"], "status": "NDR", "payment_mode": ndr["payment_mode"],
+                "cod_amount": ndr["cod_amount"], "address": dict(ndr["address"]), "next_attempt": None,
+                "opted_out": False, "timeline": [{"at": ndr["attempted_at"], "event": "DELIVERY_FAILED",
+                                                  "detail": "synthetic failed attempt"}]}
+            return httpx.Response(201, json={k: v for k, v in ndr.items() if k != "status"})
         if request.method == "POST" and path == "/v1/webhooks":
             if not isinstance(body, dict) or not isinstance(body.get("url"), str):
                 return _error(422, "INVALID_URL")

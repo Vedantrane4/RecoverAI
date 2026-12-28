@@ -213,6 +213,36 @@ class TMSClient:
                 return WriteResult("unknown", response.status_code, _error_code(response), None, attempts)
             return WriteResult("rejected", response.status_code, _error_code(response), None, attempts)
 
+    async def create_sandbox_ndr(self, reason_code: str, language: str | None, customer_name: str) -> dict[str, Any]:
+        """Sandbox only: POST /v1/sandbox/ndr creates one synthetic NDR for this key (used by the public demo chat).
+        Not a shipment mutation, so no idempotency key; a retry at worst creates one extra synthetic NDR."""
+        route = "/v1/sandbox/ndr"
+        payload: dict[str, Any] = {"reason_code": reason_code, "customer_name": customer_name}
+        if language:
+            payload["language"] = language
+        body, url, last = encode_body(payload), self._url(route), "none"
+        for attempt in range(1, 4):
+            await self._limiter.acquire(self._fp, "interactive")
+            try:
+                response = await self._http.post(url, content=body, headers={"Content-Type": "application/json"})
+            except httpx.TransportError as exc:
+                last = type(exc).__name__
+                delay = self._retry.backoff(attempt, self._rng)
+            else:
+                logger.info("tms POST %s -> %d attempt=%d", route, response.status_code, attempt)
+                if response.is_success:
+                    data = _json(response, route)
+                    if not isinstance(data, dict):
+                        raise TMSUnavailable(route, attempt, "unexpected_body")
+                    return data
+                if response.status_code not in (429,) and response.status_code < 500:
+                    raise _terminal(response, route)
+                last = str(response.status_code)
+                delay = max(self._retry_after(response), self._retry.backoff(attempt, self._rng))
+            if attempt < 3:
+                await self._sleep(delay)
+        raise TMSUnavailable(route, 3, last)
+
     async def register_webhook(self, url: str) -> int:
         """POST /v1/webhooks once. Returns the HTTP status; the URL (with its token) is never logged."""
         await self._limiter.acquire(self._fp, "interactive")

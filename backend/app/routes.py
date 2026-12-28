@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.chat import AmbiguousEvent, NoOpenEvent, SessionNotFound, TenantModeConflict
+from app.demo import demo_router
 from app.services import Services
 from app.tms.errors import TMSAuthError, TMSError, TMSInvalidRequest, TMSNotFound
 from app.tms.ratelimit import RateBudgetTimeout
@@ -50,6 +51,7 @@ def install_routes(app: FastAPI) -> None:
     if app.state.services.settings.enable_eval_endpoints:
         app.include_router(_eval_router())
     app.include_router(_chat_router())
+    app.include_router(demo_router())
 
 
 def _eval_router() -> APIRouter:
