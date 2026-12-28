@@ -45,3 +45,9 @@ frontend/dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# Starter-kit and coding-agent files: kept locally, not published
+AGENTS.md
+docs/playbook.md
+docs/scoring.md
+phases/
