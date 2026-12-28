@@ -47,6 +47,15 @@ describe("Console", () => {
     expect(login.init!.credentials).toBe("same-origin");
   });
 
+  it("login page offers the read-only demo login and fills it in with one click", async () => {
+    handler = () => ({ status: 401, body: { error: { code: "unauthenticated", message: "Please sign in." } } });
+    render(<Console />);
+    expect((await screen.findByTestId("demo-login-card")).textContent).toContain("reviewer@123");
+    fireEvent.click(screen.getByText("Fill in the demo login"));
+    expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe("reviewer");
+    expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("reviewer@123");
+  });
+
   it("header labels which data the desk is looking at", async () => {
     handler = (url) => (url.endsWith("/me") ? { body: { ...me, environment: { tms: "http", model: "gemini", voice: false } } }
       : url.includes("/overview") ? { body: { generated_at: "", suppressed: 0, missing_attempt_time: 0, breakdown: {},
